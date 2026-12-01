@@ -28,7 +28,7 @@ const ZONE_TINTS = {
   frostholm: [0.62, 0.68, 0.70],
   shoreline: [0.85, 0.76, 0.54],
 };
-const INK = 'rgba(6,9,18,0.88)'; // the dark outline every figure wears
+const INK = 'rgba(6,9,18,0.94)'; // the dark outline every figure wears
 // Camp works stand larger than the world props: in the close-up framing
 // the fire, the beacon and the ring must hold their own beside the hero.
 const STRUCT_SCALE = 1.3;
@@ -193,14 +193,73 @@ export class Renderer {
 
   // How dark the world sits, from the sim clock alone: full day, the warm
   // shoulders of dawn and dusk, then night — deepest under the eclipse.
+  // The shoulders RAMP across the day's first and last stretch, so in
+  // play the light leans in and out continuously, never in a step.
   darknessFor(state) {
     if (state.phase === 'night') {
       const tonight = NIGHTS[Math.min(state.day, 12) - 1];
       return tonight && tonight.eclipse ? 0.68 : 0.60;
     }
     const t = state.phaseT / 100;
-    if (t < 0.12 || t > 0.88) return 0.22; // dawn / dusk shoulder
-    return 0;
+    const ramp = (x) => Math.max(0, Math.min(1, x));
+    const shoulder = Math.max(ramp((0.14 - t) / 0.12), ramp((t - 0.86) / 0.12));
+    return 0.22 * shoulder;
+  }
+
+  // How deep a direction from the planet's heart stands in the night:
+  // 0 on the day side, 1 deep in the sector, feathered across ±FE at
+  // both edges — the night sheet's own feather, from the sheet's own
+  // truth: a bearing is dark when its shore point stands west of the
+  // front's line (sin θ < front.x / shore). `dir` is the direction's
+  // bearing relative to the view's focus.
+  sectorDepth(state, v, dir) {
+    if (state.phase !== 'night' || !state.front) return 0;
+    const fx = state.front.x;
+    if (fx >= WORLD.shore) return 1;
+    if (fx <= -WORLD.shore) return 0;
+    const s = Math.max(-1, Math.min(1, fx / WORLD.shore));
+    const tb = Math.asin(s);
+    const span = Math.PI + 2 * tb; // the dark run, dusk edge to dawn edge
+    let u = (v.focus + dir - (Math.PI - tb)) % (Math.PI * 2);
+    if (u < 0) u += Math.PI * 2;
+    const FE = 0.085;
+    if (u <= span) return Math.max(0, Math.min(1, 0.5 + Math.min(u, span - u) / (2 * FE)));
+    const out = Math.min(u - span, Math.PI * 2 - u);
+    return Math.max(0, Math.min(1, 0.5 - out / (2 * FE)));
+  }
+
+  // Run `paint(alpha)` over the night sector's wedge in bearing space:
+  // full strength in the core, feathered across ±FE at both edges in
+  // thin slices — the night sheet's construction, so sky and ground
+  // agree on where the dark is. The wedge path is current when paint
+  // runs; paint may fill it, or clip to it and draw its own shapes.
+  sectorPaint(state, v, paint) {
+    if (state.phase !== 'night' || !state.front) return;
+    const fx = state.front.x;
+    if (fx <= -WORLD.shore) return;
+    const ctx = this.ctx;
+    if (fx >= WORLD.shore) {
+      ctx.beginPath();
+      ctx.rect(0, 0, v.W, v.H);
+      paint(1);
+      return;
+    }
+    const s = Math.max(-1, Math.min(1, fx / WORLD.shore));
+    const tb = Math.asin(s);
+    const a1 = Math.PI - tb, a2 = Math.PI * 2 + tb;
+    const FE = 0.085, SL = 14, R = v.R * 2.6;
+    const wedge = (from, to) => {
+      ctx.beginPath();
+      ctx.moveTo(v.cx, v.cy);
+      ctx.arc(v.cx, v.cy, R, from - v.focus - Math.PI / 2, to - v.focus - Math.PI / 2);
+      ctx.closePath();
+    };
+    if (a2 - a1 > 2 * FE) { wedge(a1 + FE, a2 - FE); paint(1); }
+    for (let i = 0; i < SL; i++) {
+      const f = (i + 0.5) / SL;
+      wedge(a1 - FE + (2 * FE * i) / SL, a1 - FE + (2 * FE * (i + 1)) / SL); paint(f);
+      wedge(a2 + FE - (2 * FE * (i + 1)) / SL, a2 + FE - (2 * FE * i) / SL); paint(f);
+    }
   }
 
   render(state, cam) {
@@ -272,20 +331,59 @@ export class Renderer {
     }
   }
 
-  // Sky, stars, moon and the far hills, all behind the planet.
+  // Sky, stars, moon and the far hills, all behind the planet. The sky
+  // is a CYCLE, not a backdrop: the day side of the world keeps the
+  // teal-to-cream gradient of dawn, and the night sector — the same
+  // bearings the sheet darkens on the ground — carries the deep night
+  // gradient over it, feathered at both edges. As the front walks the
+  // planet the light sweeps round the sky with it, and the ground's
+  // sheet (nightSheet) splits its depth the same way, so sky and rim
+  // brighten and darken together.
   sky(state, v, dark) {
     const ctx = this.ctx;
     const W = v.W, H = v.H;
-    const k = Math.max(0, Math.min(1, dark / 0.6));
-    const top = lerpC([0.36, 0.55, 0.68], [0.016, 0.024, 0.10], k);
-    const mid = lerpC([0.58, 0.72, 0.80], [0.04, 0.09, 0.19], k);
-    const hor = lerpC([0.92, 0.84, 0.62], [0.08, 0.19, 0.29], k);
-    const gr = ctx.createLinearGradient(0, 0, 0, H * 0.86);
-    gr.addColorStop(0, rgb(top));
-    gr.addColorStop(0.55, rgb(mid));
-    gr.addColorStop(1, rgb(hor));
-    ctx.fillStyle = gr;
+    const tonight = NIGHTS[Math.min(state.day, 12) - 1];
+    const eclipse = state.phase === 'night' && tonight && tonight.eclipse;
+    // The day side's own darkness: the phase clock by day; at night a
+    // held dusk on the side the front has not reached — and under the
+    // eclipse even that side is dimmed, the whole sky gone strange.
+    const kDay = state.phase === 'night'
+      ? (eclipse ? 0.42 : 0.20)
+      : Math.max(0, Math.min(1, dark / 0.6));
+    // Three palettes on one path: DAY (the old sky, untouched), DUSK —
+    // the saturated teal-to-cream the day side of a night wears, rich
+    // rather than grey — and NIGHT, deepened past the old dark so the
+    // sector reads black-blue against the light.
+    const PAL_DAY = [[0.36, 0.55, 0.68], [0.58, 0.72, 0.80], [0.92, 0.84, 0.62]];
+    const PAL_DUSK = [[0.26, 0.52, 0.67], [0.46, 0.72, 0.79], [0.98, 0.83, 0.52]];
+    const PAL_NIGHT = [[0.010, 0.016, 0.075], [0.030, 0.070, 0.160], [0.060, 0.150, 0.250]];
+    const grad = (k) => {
+      const mix = (a, b, f) => [lerpC(a[0], b[0], f), lerpC(a[1], b[1], f), lerpC(a[2], b[2], f)];
+      const pal = k <= 0.35 ? mix(PAL_DAY, PAL_DUSK, k / 0.35) : mix(PAL_DUSK, PAL_NIGHT, (k - 0.35) / 0.65);
+      const g = ctx.createLinearGradient(0, 0, 0, H * 0.86);
+      g.addColorStop(0, rgb(pal[0]));
+      g.addColorStop(0.55, rgb(pal[1]));
+      g.addColorStop(1, rgb(pal[2]));
+      return g;
+    };
+    ctx.fillStyle = grad(kDay);
     ctx.fillRect(0, 0, W, H);
+    // The night sector over the day side: the deep gradient inside the
+    // front's bearings, ramped in at both edges.
+    if (state.phase === 'night') {
+      const nightGrad = grad(1);
+      this.sectorPaint(state, v, (alpha) => {
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = nightGrad;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      });
+      // The eclipse dims even the day side of the sky.
+      if (eclipse) {
+        ctx.fillStyle = 'rgba(5,3,14,0.25)';
+        ctx.fillRect(0, 0, W, H);
+      }
+    }
     // Dawn and dusk breathe gold at the horizon.
     if (state.phase === 'day') {
       const t = state.phaseT / 100;
@@ -297,16 +395,28 @@ export class Renderer {
         ctx.fillRect(0, 0, W, H);
       }
     }
-    if (k > 0.25) {
+    if (kDay > 0.25 || state.phase === 'night') {
       for (let i = 0; i < this.stars.length; i++) {
         const s = this.stars[i];
+        const sx = s.x * W, sy = s.y * H;
+        // Each star burns by the darkness over its own bearing: full
+        // in the sector, faded out on the day side of the sky.
+        const dep = this.sectorDepth(state, v, Math.atan2(sx - v.cx, v.cy - sy));
+        const kL = kDay + (1 - kDay) * dep;
         const tw = 0.6 + 0.4 * Math.sin(state.time * 1.7 + s.p);
-        ctx.fillStyle = `rgba(230,238,255,${(k - 0.2) * tw})`;
-        ctx.fillRect(s.x * W, s.y * H, s.r, s.r);
+        const a = Math.max(0, (kL - 0.2) * tw);
+        if (a <= 0.01) continue;
+        ctx.fillStyle = `rgba(230,238,255,${a})`;
+        ctx.fillRect(sx, sy, s.r, s.r);
       }
-      // The moon, high right; under the eclipse a dark disc eats it and
-      // leaves a gold rim.
+      // The moon, high right. On the day side of a night sky it fades
+      // to a pale ghost of itself; under the eclipse a dark disc eats
+      // it and leaves a gold rim and a breathing corona.
       const mx = W * 0.815, my = H * 0.155, mr = 25;
+      const mDep = this.sectorDepth(state, v, Math.atan2(mx - v.cx, v.cy - my));
+      const mA = eclipse ? 1 : (state.phase === 'night' ? 0.3 + 0.7 * mDep : 1);
+      ctx.save();
+      ctx.globalAlpha = mA;
       const mg = ctx.createRadialGradient(mx, my, mr * 0.4, mx, my, mr * 3.1);
       mg.addColorStop(0, 'rgba(220,230,255,0.28)');
       mg.addColorStop(1, 'rgba(220,230,255,0)');
@@ -317,38 +427,68 @@ export class Renderer {
       ctx.fillStyle = 'rgba(170,182,205,0.5)';
       ctx.beginPath(); ctx.arc(mx - 8, my + 5, 5, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.arc(mx + 7, my - 9, 3.6, 0, Math.PI * 2); ctx.fill();
-      const tonight = NIGHTS[Math.min(state.day, 12) - 1];
-      if (state.phase === 'night' && tonight && tonight.eclipse) {
+      if (eclipse) {
+        // The corona first, so the eaten disc stands inside it: a pale
+        // gold halo breathing round the shadow, from state.time alone.
+        const breathe = 0.85 + 0.15 * Math.sin(state.time * 0.9);
+        const cg = ctx.createRadialGradient(mx + 10, my - 6, mr * 0.7, mx + 10, my - 6, mr * 2.7);
+        cg.addColorStop(0, 'rgba(255,214,140,0)');
+        cg.addColorStop(0.42, `rgba(255,214,140,${0.30 * breathe})`);
+        cg.addColorStop(1, 'rgba(255,214,140,0)');
+        ctx.fillStyle = cg;
+        ctx.fillRect(mx + 10 - mr * 2.7, my - 6 - mr * 2.7, mr * 5.4, mr * 5.4);
         ctx.fillStyle = 'rgb(10,10,20)';
         ctx.beginPath(); ctx.arc(mx + 10, my - 6, mr - 1.5, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = 'rgba(255,190,80,0.75)';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = 'rgba(255,190,80,0.9)';
+        ctx.lineWidth = 2.5;
         ctx.beginPath(); ctx.arc(mx, my, mr + 1, 0, Math.PI * 2); ctx.stroke();
       }
+      ctx.restore();
     }
-    // Distant hills: two seeded ridges standing far behind the planet.
-    const ridge = (base, amp, seed, col) => {
+    // Distant hills: two seeded ridges standing far behind the planet,
+    // lit like the sky over their bearings — day-side shade across the
+    // whole ridge first, then the sector's deeper shade clipped inside
+    // the front's wedge, feather and all.
+    const ridgePath = (base, amp, seed) => {
       const rnd = mulberry32(seed);
       const pts = [];
       for (let i = 0; i <= 12; i++) pts.push(base - rnd() * amp);
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.moveTo(-4, H);
+      const path = new Path2D();
+      path.moveTo(-4, H);
       for (let i = 0; i <= 12; i++) {
         const x = (i / 12) * (W + 8) - 4;
         const y = pts[i];
-        if (i === 0) ctx.lineTo(x, y);
+        if (i === 0) path.lineTo(x, y);
         else {
           const px = ((i - 0.5) / 12) * (W + 8) - 4;
-          ctx.quadraticCurveTo(px, pts[i - 1], x, y);
+          path.quadraticCurveTo(px, pts[i - 1], x, y);
         }
       }
-      ctx.lineTo(W + 4, H);
-      ctx.closePath();
-      ctx.fill();
+      path.lineTo(W + 4, H);
+      path.closePath();
+      return path;
     };
-    ridge(H * 0.64, 54, 777, `rgba(10,22,44,${0.38 + k * 0.4})`);
-    ridge(H * 0.71, 34, 555, `rgba(7,16,34,${0.48 + k * 0.4})`);
+    const ridges = [
+      { path: ridgePath(H * 0.64, 54, 777), rgb: '10,22,44', day: 0.38 + kDay * 0.4, night: 0.78 },
+      { path: ridgePath(H * 0.71, 34, 555), rgb: '7,16,34', day: 0.48 + kDay * 0.4, night: 0.88 },
+    ];
+    for (const r of ridges) {
+      ctx.fillStyle = `rgba(${r.rgb},${r.day})`;
+      ctx.fill(r.path);
+    }
+    if (state.phase === 'night') {
+      for (const r of ridges) {
+        this.sectorPaint(state, v, (alpha) => {
+          ctx.save();
+          ctx.clip();
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = `rgba(${r.rgb},${r.night})`;
+          ctx.fill(r.path);
+          ctx.restore();
+          ctx.globalAlpha = 1;
+        });
+      }
+    }
   }
 
   // Run `fn` standing on the rim at a world point: translated to the
@@ -385,6 +525,7 @@ export class Renderer {
     drop(1, '#e85d08');
     drop(0.68, '#ff9a1f');
     drop(0.38, '#ffe27a');
+    drop(0.20, '#fff6d8'); // the white-hot heart of the flame
   }
   // A pair of logs under a flame, in local pixels.
   logs(ctx, w) {
@@ -408,7 +549,14 @@ export class Renderer {
     const d = dc.getContext('2d');
     d.clearRect(0, 0, W, H);
     d.globalCompositeOperation = 'source-over';
-    d.fillStyle = `rgba(5,8,22,${dark * 0.52})`;
+    // The base depth of the night: by day phase it lies on the whole
+    // world as one sheet; at night only part of it does — the rest
+    // rides the front's sector (below), so the day side's ground keeps
+    // its light the way the sky does, and the sector's total depth is
+    // what it always was.
+    const baseFill = state.phase === 'night' ? dark * 0.30 : dark * 0.52;
+    const baseCol = state.phase === 'night' ? '4,6,16' : '5,8,22';
+    d.fillStyle = `rgba(${baseCol},${baseFill})`;
     d.fillRect(0, 0, W, H);
     const tonight = NIGHTS[Math.min(state.day, 12) - 1];
     const eclipse = state.phase === 'night' && tonight && tonight.eclipse;
@@ -418,7 +566,11 @@ export class Renderer {
     if (state.phase === 'night' && state.front) {
       const fx = state.front.x;
       if (fx >= WORLD.shore) {
-        d.fillStyle = 'rgba(3,4,12,0.42)';
+        // The front has taken the whole world: the sector's share of
+        // the base depth lies everywhere too.
+        d.fillStyle = `rgba(5,8,22,${dark * 0.22})`;
+        d.fillRect(0, 0, W, H);
+        d.fillStyle = 'rgba(2,3,9,0.42)';
         d.fillRect(0, 0, W, H);
       } else if (fx > -WORLD.shore) {
         const s = Math.max(-1, Math.min(1, fx / WORLD.shore));
@@ -427,23 +579,29 @@ export class Renderer {
         // to 2π + tb. In screen angles (bearing − focus) the wedge is:
         const a1 = Math.PI - tb - v.focus;
         const a2 = Math.PI * 2 + tb - v.focus;
-        const baseA = eclipse ? 0.55 : 0.44;
+        const baseA = eclipse ? 0.58 : 0.48;
         // The sector, with FEATHERED edges: full depth between the
         // boundaries, and each edge ramped across ±FE radians in thin
         // slices, so the dark arrives as a gradient, never as a seam.
         const FE = 0.085;
         const wedge = (from, to, alpha) => {
-          d.fillStyle = `rgba(3,4,12,${alpha})`;
+          d.fillStyle = `rgba(2,3,9,${alpha})`;
           d.beginPath();
           d.moveTo(v.cx, v.cy);
           d.arc(v.cx, v.cy, v.R * 1.75, from - Math.PI / 2, to - Math.PI / 2);
           d.closePath();
           d.fill();
         };
+        // The sector's share of the base depth first (same feather),
+        // then the sector's own extra depth over it.
+        const baseSectorA = dark * 0.22;
+        if (a2 - a1 > 2 * FE) wedge(a1 + FE, a2 - FE, baseSectorA);
         if (a2 - a1 > 2 * FE) wedge(a1 + FE, a2 - FE, baseA);
         const SL = 14;
         for (let i = 0; i < SL; i++) {
           const f = (i + 0.5) / SL;
+          wedge(a1 - FE + (2 * FE * i) / SL, a1 - FE + (2 * FE * (i + 1)) / SL, baseSectorA * f);
+          wedge(a2 + FE - (2 * FE * (i + 1)) / SL, a2 + FE - (2 * FE * i) / SL, baseSectorA * f);
           wedge(a1 - FE + (2 * FE * i) / SL, a1 - FE + (2 * FE * (i + 1)) / SL, baseA * f);
           wedge(a2 + FE - (2 * FE * (i + 1)) / SL, a2 + FE - (2 * FE * i) / SL, baseA * f);
         }
@@ -486,10 +644,10 @@ export class Renderer {
           d.translate(wall.x, wall.y);
           d.rotate(ang);
           const wg = d.createLinearGradient(-56, 0, 330, 0);
-          wg.addColorStop(0, 'rgba(3,5,14,0)');
-          wg.addColorStop(0.145, 'rgba(3,5,14,0.38)');
-          wg.addColorStop(0.5, 'rgba(3,5,14,0.18)');
-          wg.addColorStop(1, 'rgba(3,5,14,0)');
+          wg.addColorStop(0, 'rgba(2,3,10,0)');
+          wg.addColorStop(0.145, 'rgba(2,3,10,0.38)');
+          wg.addColorStop(0.5, 'rgba(2,3,10,0.18)');
+          wg.addColorStop(1, 'rgba(2,3,10,0)');
           d.fillStyle = wg;
           d.fillRect(-56, -H, 386, 2 * H);
           d.restore();
@@ -506,8 +664,8 @@ export class Renderer {
       const sr = Math.max(6, r * v.pxpm * 0.92);
       const gr = d.createRadialGradient(p.x, p.y - sr * 0.12, sr * 0.12, p.x, p.y - sr * 0.12, sr);
       gr.addColorStop(0, `rgba(0,0,0,${strength})`);
-      gr.addColorStop(0.5, `rgba(0,0,0,${strength * 0.60})`);
-      gr.addColorStop(0.8, `rgba(0,0,0,${strength * 0.22})`);
+      gr.addColorStop(0.35, `rgba(0,0,0,${strength * 0.90})`);
+      gr.addColorStop(0.7, `rgba(0,0,0,${strength * 0.48})`);
       gr.addColorStop(1, 'rgba(0,0,0,0)');
       d.fillStyle = gr;
       d.beginPath();
@@ -536,13 +694,25 @@ export class Renderer {
       ctx.arc(pp.x, pp.y - rPx * 0.25, rPx, 0, Math.PI * 2);
       ctx.fill();
     };
-    if (state.fire.lit) glow(state.fire.x, state.fire.z, 11 * v.pxpm * 0.8, '255,140,40', 0.34);
-    if (state.cacheFire && state.cacheFire.lit) glow(state.cacheFire.x, state.cacheFire.z, 62, '255,140,40', 0.22);
-    if (state.decoy && state.decoy.fuel > 0) glow(state.decoy.x, state.decoy.z, 84, '255,140,40', 0.22);
-    if (state.beacon.stage >= 1 && state.beacon.fuel > 0) glow(state.beacon.x, state.beacon.z, 74 + state.beacon.stage * 13, '255,180,60', 0.32);
-    for (const post of state.posts || []) glow(post.x, post.z, 56, '255,170,60', 0.22);
-    if (p.torch) glow(p.x, p.z, 44, '255,150,50', 0.30);
-    if (p.lantern) glow(p.x, p.z, 58, '255,180,70', 0.28);
+    // Every light burns in two layers: the wide warm wash, and a tight
+    // hot core at its heart — so a lit place GLOWS at the centre and
+    // feathers at the edge, instead of washing flat.
+    if (state.fire.lit) {
+      glow(state.fire.x, state.fire.z, 11 * v.pxpm * 0.8, '255,140,40', 0.46);
+      glow(state.fire.x, state.fire.z, 11 * v.pxpm * 0.30, '255,205,120', 0.50);
+    }
+    if (state.cacheFire && state.cacheFire.lit) glow(state.cacheFire.x, state.cacheFire.z, 62, '255,140,40', 0.30);
+    if (state.decoy && state.decoy.fuel > 0) glow(state.decoy.x, state.decoy.z, 84, '255,140,40', 0.30);
+    if (state.beacon.stage >= 1 && state.beacon.fuel > 0) {
+      glow(state.beacon.x, state.beacon.z, 74 + state.beacon.stage * 13, '255,180,60', 0.44);
+      glow(state.beacon.x, state.beacon.z, (74 + state.beacon.stage * 13) * 0.36, '255,210,130', 0.42);
+    }
+    for (const post of state.posts || []) glow(post.x, post.z, 56, '255,170,60', 0.30);
+    if (p.torch) glow(p.x, p.z, 44, '255,150,50', 0.40);
+    if (p.lantern) {
+      glow(p.x, p.z, 58, '255,180,70', 0.38);
+      glow(p.x, p.z, 21, '255,210,130', 0.36);
+    }
     ctx.restore();
   }
 
@@ -552,11 +722,11 @@ export class Renderer {
     const n = state.weather === 'storm' ? 110 : 60;
     const slice = Math.floor(state.time * 9);
     const rnd = mulberry32(7000 + slice);
-    ctx.strokeStyle = 'rgba(190,210,240,0.35)';
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = 'rgba(205,225,255,0.52)';
+    ctx.lineWidth = 1.7;
     ctx.beginPath();
     for (let i = 0; i < n; i++) {
-      const x = rnd() * v.W, y = rnd() * v.H, len = 9 + rnd() * 8;
+      const x = rnd() * v.W, y = rnd() * v.H, len = 11 + rnd() * 9;
       ctx.moveTo(x, y);
       ctx.lineTo(x - len * 0.35, y + len);
     }
@@ -1034,17 +1204,18 @@ export class Renderer {
     }
     this.place(c.x, c.z, (ctx) => {
       // A soft contact shadow grounds the figure on the rim.
-      ctx.fillStyle = 'rgba(4,6,14,0.30)';
+      ctx.fillStyle = 'rgba(4,6,14,0.36)';
       ctx.beginPath(); ctx.ellipse(0, -1, 15, 3.4, 0, 0, Math.PI * 2); ctx.fill();
-      // A faint pool of eye-light under the body — the glow its eyes cast.
+      // A pool of eye-light under the body — the glow its eyes cast,
+      // laid wide and warm enough to read across the frame.
       const eyeCol = {
         wolf: '255,176,58', boar: '255,80,48', hound: '255,120,71',
         lynx: '255,210,58', stalker: '255,144,64', crab: '255,106,58',
         scorpion: '255,176,58', viper: '255,64,64', toad: '255,202,90',
         leech: '255,90,122',
       }[c.type] || '255,176,58';
-      ctx.fillStyle = `rgba(${eyeCol},0.13)`;
-      ctx.beginPath(); ctx.ellipse(0, -1.5, 21, 4.6, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgba(${eyeCol},0.24)`;
+      ctx.beginPath(); ctx.ellipse(0, -1.5, 25, 5.6, 0, 0, Math.PI * 2); ctx.fill();
       // A charging creature kicks up dust behind it: flat puffs that
       // shrink and fade along its run line.
       if (c.state === 'charge') {
@@ -1073,8 +1244,8 @@ export class Renderer {
     };
     const eye = (x, y, col, r = 1.8) => {
       ctx.fillStyle = col;
-      ctx.beginPath(); ctx.arc(x, y, r + 1.6, 0, Math.PI * 2); ctx.globalAlpha = 0.25; ctx.fill(); ctx.globalAlpha = 1;
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, r + 2.8, 0, Math.PI * 2); ctx.globalAlpha = 0.50; ctx.fill(); ctx.globalAlpha = 1;
+      ctx.beginPath(); ctx.arc(x, y, r + 0.35, 0, Math.PI * 2); ctx.fill();
     };
     const legs = (col, xs, top, w = 3.4) => {
       ctx.fillStyle = rgb(col);
@@ -1389,7 +1560,7 @@ export class Renderer {
       // slipped a few px toward the fire, so a thin gold edge traces the
       // figure where the camp light catches it.
       const sil = this.lordSilhouette(state, L.type);
-      if (sil) ctx.drawImage(sil, -190 + 3.2, -338 - 2.0);
+      if (sil) ctx.drawImage(sil, -190 + 4.6, -338 - 2.8);
       if (L.type === 'pilgrim') this.pilgrim(ctx, state);
       else if (L.type === 'shepherd') this.shepherd(ctx, state);
       else if (L.type === 'mother') this.mother(ctx, state);
