@@ -257,12 +257,15 @@ export const CRAFT = {
   beaconLightRadius: 13, // a lit stage-5 beacon warms like a big campfire
 };
 
-// 3 weathers. Rain burns the fire faster and steals warmth; a storm can
-// kill an unprotected fire outright. Each night's weather is fixed in the
-// NIGHTS table and forecast on the day panel before dusk.
+// 4 weathers. Rain burns the fire faster and steals warmth; a storm can
+// kill an unprotected fire outright; snow is the cold itself — it barely
+// touches the fire but warmth falls faster than in any other weather.
+// Each night's weather is fixed in the NIGHTS table and forecast on the
+// day panel before dusk.
 export const WEATHER = {
   clear: { name: 'CLEAR', fireBurn: 1.0, warmthMult: 1.0, wind: 0 },
   rain: { name: 'RAIN', fireBurn: 1.6, warmthMult: 1.5, wind: 0.4 },
+  snow: { name: 'SNOW', fireBurn: 1.2, warmthMult: 2.3, wind: 0.15 },
   storm: { name: 'STORM', fireBurn: 2.5, warmthMult: 2.0, wind: 1.0 },
 };
 
@@ -386,7 +389,7 @@ export const NIGHTS = [
   { weather: 'clear', counts: { wolf: 7, boar: 3, hawk: 2, stalker: 2 }, lord: 'pilgrim' },
   { weather: 'rain', counts: { wolf: 8, hound: 3, bat: 3, viper: 3 }, eclipse: true },
   { weather: 'storm', counts: { wolf: 9, boar: 3, stalker: 2, lynx: 3 } },
-  { weather: 'clear', counts: { wolf: 10, boar: 4, hawk: 3, stalker: 3 }, lord: 'king' },
+  { weather: 'snow', counts: { wolf: 10, boar: 4, hawk: 3, stalker: 3 }, lord: 'king' },
 ];
 export function nightThreat(night) {
   const n = NIGHTS[night - 1];

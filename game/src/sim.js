@@ -1188,7 +1188,9 @@ function startNight(state) {
       ? `NIGHT ${state.day} OF 12 — CLEAR SKIES, THE DARK WALKS`
       : state.weather === 'rain'
         ? `NIGHT ${state.day} OF 12 — RAIN: FIRE BURNS ×1.6, WARMTH FALLS ×1.5`
-        : `NIGHT ${state.day} OF 12 — STORM: FIRE BURNS ×2.5, WARMTH FALLS ×2.0`;
+        : state.weather === 'snow'
+          ? `NIGHT ${state.day} OF 12 — SNOW: FIRE BURNS ×1.2, WARMTH FALLS ×2.3`
+          : `NIGHT ${state.day} OF 12 — STORM: FIRE BURNS ×2.5, WARMTH FALLS ×2.0`;
   state.bannerT = 5;
   log(state, `Dusk — night ${state.day} of 12, weather ${w.name}, the front walks at ${state.front.speed.toFixed(1)} m/s`, 'warn');
 }

@@ -12,7 +12,7 @@
 // simulation state, and every flicker and flap is a function of
 // state.time alone, so a frozen dossier frame renders the same bytes
 // every time.
-import { WORLD, PALETTE, NIGHTS, ECLIPSE } from './config.js';
+import { WORLD, PALETTE, NIGHTS, ECLIPSE, CREATURES } from './config.js';
 import { zoneAt } from './world.js';
 import { lightSources } from './sim.js';
 import { mulberry32 } from './random.js';
@@ -269,6 +269,7 @@ export class Renderer {
     this.lastCanvas = this.canvas;
     const W = v.W, H = v.H;
     const dark = this.darknessFor(state);
+    this.snowy = state.weather === 'snow';
 
     this.sky(state, v, dark);
     if (this.disc) {
@@ -279,6 +280,11 @@ export class Renderer {
       ctx.scale(k, k);
       ctx.drawImage(this.disc, -this.disc.width / 2, -this.disc.height / 2);
       ctx.restore();
+      // Snow settles on the rim while a snow night (or the day after
+      // it) lasts: the band the world walks on, whitened before
+      // anything stands on it, so the night sheet still darkens it
+      // and every figure plants its feet in the snow, not under it.
+      if (this.snowy) this.snowGround(state, v);
     }
 
     // Everything that stands on the rim, far bearings first so the
@@ -322,6 +328,11 @@ export class Renderer {
     // Rain, when the night's weather brings it: short flat streaks, seeded
     // by the frame's own time slice so a frozen frame is stable.
     if (state.weather === 'rain' || state.weather === 'storm') this.rain(state);
+
+    // Snowfall, when the weather brings it: soft flakes on a slower
+    // slice than the rain, drifting sideways as they fall — circles,
+    // never streaks, seeded like the rain so a frozen frame is stable.
+    if (this.snowy) this.snowfall(state);
 
     // Warm tint on the day's shoulders.
     if (state.phase === 'day') {
@@ -733,6 +744,54 @@ export class Renderer {
     ctx.stroke();
   }
 
+  // The settled snow on the rim band: the disc's own band annulus
+  // (radius 0.943R–1.0R on screen), washed white in two passes — the
+  // band itself, where feet and structures stand, and a fainter blow
+  // of it just inside, on the near slope. Rotationally uniform, like
+  // the band it covers, so the planet's turn never moves it.
+  snowGround(state, v) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(v.cx, v.cy, v.R * 0.972, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(233,240,250,0.20)';
+    ctx.lineWidth = v.R * 0.058;
+    ctx.stroke();
+    ctx.beginPath(); ctx.arc(v.cx, v.cy, v.R * 0.918, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(233,240,250,0.08)';
+    ctx.lineWidth = v.R * 0.045;
+    ctx.stroke();
+    ctx.beginPath(); ctx.arc(v.cx, v.cy, v.R * 0.996, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(240,246,253,0.28)';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  snowfall(state) {
+    const ctx = this.ctx;
+    const v = this.view;
+    const slice = Math.floor(state.time * 2.4);
+    const rnd = mulberry32(12000 + slice);
+    // Far layer: small, faint, many.
+    ctx.fillStyle = 'rgba(228,238,250,0.50)';
+    for (let i = 0; i < 70; i++) {
+      const x = rnd() * v.W + Math.sin(slice * 0.9 + i * 1.7) * 7;
+      const y = rnd() * v.H;
+      const r = 1.1 + rnd() * 0.9;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    }
+    // Near layer: larger soft flakes with a brighter heart.
+    for (let i = 0; i < 44; i++) {
+      const x = rnd() * v.W + Math.sin(slice * 0.9 + i * 2.3 + 1) * 10;
+      const y = rnd() * v.H;
+      const r = 2.0 + rnd() * 1.3;
+      ctx.fillStyle = 'rgba(233,242,252,0.55)';
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(248,252,255,0.85)';
+      ctx.beginPath(); ctx.arc(x, y, r * 0.45, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
   smoke(state) {
     const ctx = this.ctx;
     const b = state.beacon;
@@ -788,6 +847,19 @@ export class Renderer {
         ctx.beginPath();
         ctx.moveTo(-7 * s, -h * 0.60); ctx.lineTo(1, -h * 0.60); ctx.lineTo(-3 * s, -h * 0.92);
         ctx.closePath(); ctx.fill();
+        if (this.snowy) {
+          // Snow sits on the foliage: a white cap inside each tier,
+          // following the same triangles a little way down.
+          ctx.fillStyle = 'rgba(238,244,252,0.85)';
+          const cap = (w, y0, y1) => {
+            ctx.beginPath();
+            ctx.moveTo(-w * 0.45, y0 + (y1 - y0) * 0.55); ctx.lineTo(w * 0.45, y0 + (y1 - y0) * 0.55); ctx.lineTo(0, y1);
+            ctx.closePath(); ctx.fill();
+          };
+          cap(26 * s, -8, -h * 0.60);
+          cap(20 * s, -h * 0.34, -h * 0.84);
+          cap(13.5 * s, -h * 0.58, -h);
+        }
       });
     } else if (n.kind === 'rock' || n.kind === 'emberrock') {
       const ember = n.kind === 'emberrock';
@@ -1064,6 +1136,10 @@ export class Renderer {
         ctx.beginPath();
         ctx.moveTo(0, -35); ctx.lineTo(31, 0); ctx.lineTo(0, 0);
         ctx.closePath(); ctx.fill();
+        if (this.snowy) { // snow lying along both roof slopes
+          ctx.strokeStyle = 'rgba(238,244,252,0.85)'; ctx.lineWidth = 3.4;
+          ctx.beginPath(); ctx.moveTo(-30, -1.5); ctx.lineTo(0, -35); ctx.lineTo(30, -1.5); ctx.stroke();
+        }
         ctx.fillStyle = rgb([0.16, 0.11, 0.07]);
         ctx.beginPath();
         ctx.moveTo(-8.5, 0); ctx.lineTo(8.5, 0); ctx.lineTo(0, -19);
@@ -1078,6 +1154,10 @@ export class Renderer {
         ctx.beginPath();
         ctx.moveTo(-26, -27); ctx.lineTo(27, -18); ctx.lineTo(27, -12.5); ctx.lineTo(-26, -21.5);
         ctx.closePath(); ctx.fill(); this.out(ctx);
+        if (this.snowy) { // a line of snow along the lean-to's top edge
+          ctx.strokeStyle = 'rgba(238,244,252,0.85)'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(-26, -27); ctx.lineTo(27, -18); ctx.stroke();
+        }
       });
     } else if (s.id === 'workbench') {
       this.placeStruct(s.x, s.z, (ctx) => {
@@ -1288,14 +1368,40 @@ export class Renderer {
       ctx.beginPath(); ctx.arc(x, y, r + (hot ? 4.6 : 2.8), 0, Math.PI * 2); ctx.globalAlpha = hot ? 0.72 : 0.50; ctx.fill(); ctx.globalAlpha = 1;
       ctx.beginPath(); ctx.arc(x, y, r + 0.35, 0, Math.PI * 2); ctx.fill();
     };
-    const legs = (col, xs, top, w = 3.4) => {
+    // The gait, keyed to what the sim is actually doing: each state
+    // names a stride tempo (a factor of the creature's own config
+    // speed) and a swing amplitude. States that hold still — sit,
+    // coil, burrow, wait, sting — are absent and get amplitude 0:
+    // those legs stand exactly as drawn. The phase is state.time at
+    // that tempo plus a spatial offset from the creature's own
+    // position, so no two creatures step together and a frozen
+    // state freezes mid-stride, deterministically.
+    const gaitTab = {
+      charge: [1.5, 1.0], flee: [1.5, 0.9], run: [1.5, 0.9], steal: [1.5, 0.9],
+      circle: [0.9, 0.7], prowl: [0.55, 0.5], stalk: [1.05, 0.55], creep: [0.8, 0.55],
+      graze: [0.5, 0.4], scuttle: [3.3, 0.5],
+    };
+    const gt = gaitTab[c.state] || [0, 0];
+    const gaitPh = state.time * CREATURES[c.type].speed * gt[0] + c.x * 1.7;
+    const gaitAmp = gt[1];
+    const legs = (col, xs, top, w = 3.4, side = 0) => {
       ctx.fillStyle = rgb(col);
-      for (const lx of xs) ctx.fillRect(lx - w / 2, top, w, -top);
+      for (const lx of xs) {
+        // A diagonal gait: front-near and back-far step together,
+        // front-far and back-near half a cycle behind them.
+        const ang = Math.sin(gaitPh + (((lx > 0) !== (side === 1)) ? Math.PI : 0)) * 0.36 * gaitAmp;
+        if (!ang) { ctx.fillRect(lx - w / 2, top, w, -top); continue; }
+        ctx.save();
+        ctx.translate(lx, top);
+        ctx.rotate(ang);
+        ctx.fillRect(-w / 2, 0, w, -top);
+        ctx.restore();
+      }
     };
     if (c.type === 'wolf') {
       const col = c.state === 'charge' ? [0.16, 0.15, 0.18] : [0.23, 0.23, 0.27];
-      legs(shade(col, 0.75), [-13, 11], -15);
-      legs(col, [-7, 16], -15);
+      legs(shade(col, 0.75), [-13, 11], -15, 3.4, 0);
+      legs(col, [-7, 16], -15, 3.4, 1);
       ell(0, -20, 17.5, 8.6, col);
       ctx.fillStyle = rgb(shade(col, 1.5));
       ctx.beginPath(); ctx.ellipse(-2, -24.5, 13, 4.6, 0, 0, Math.PI * 2); ctx.fill();
@@ -1309,8 +1415,8 @@ export class Renderer {
       eye(18.5, -26, c.state === 'charge' ? '#ff2a18' : '#ffb62e', 1.7);
     } else if (c.type === 'boar') {
       const col = [0.36, 0.25, 0.16];
-      legs(shade(col, 0.72), [-12, 10], -13, 3.8);
-      legs(col, [-6, 15], -13, 3.8);
+      legs(shade(col, 0.72), [-12, 10], -13, 3.8, 0);
+      legs(col, [-6, 15], -13, 3.8, 1);
       ell(0, -18.5, 16.5, 10.5, col);
       ctx.fillStyle = rgb(shade(col, 1.5));
       ctx.beginPath(); ctx.ellipse(-2, -23.5, 12.5, 4.8, 0, 0, Math.PI * 2); ctx.fill();
@@ -1331,8 +1437,8 @@ export class Renderer {
       eye(16.5, -18.5, '#ff5030', 1.6);
     } else if (c.type === 'hound') {
       const col = c.state === 'charge' ? [0.40, 0.19, 0.13] : [0.46, 0.27, 0.19];
-      legs(shade(col, 0.75), [-12, 10], -14);
-      legs(col, [-6, 15], -14);
+      legs(shade(col, 0.75), [-12, 10], -14, 3.4, 0);
+      legs(col, [-6, 15], -14, 3.4, 1);
       ell(0, -19, 16, 8, col);
       ctx.strokeStyle = rgb(col); ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(-15, -22); ctx.quadraticCurveTo(-22, -26, -21, -33); ctx.stroke(); // tail up
@@ -1344,8 +1450,8 @@ export class Renderer {
       eye(17.5, -25, '#ff6a2a', 1.6);
     } else if (c.type === 'lynx') {
       const col = [0.55, 0.45, 0.30];
-      legs(shade(col, 0.78), [-12, 10], -15);
-      legs(col, [-6, 15], -15);
+      legs(shade(col, 0.78), [-12, 10], -15, 3.4, 0);
+      legs(col, [-6, 15], -15, 3.4, 1);
       ell(0, -20, 15.5, 7.8, col);
       ctx.fillStyle = rgb(shade(col, 0.8));
       for (const [sx, sy] of [[-6, -21], [3, -18], [-11, -18.5]]) {
@@ -1363,9 +1469,11 @@ export class Renderer {
     } else if (c.type === 'stalker') {
       const col = [0.52, 0.49, 0.43];
       ctx.strokeStyle = rgb(shade(col, 0.8)); ctx.lineWidth = 3.2; // the long legs
-      for (const [lx, fx] of [[-11, -15], [-5, -6], [7, 5], [13, 16]]) {
-        ctx.beginPath(); ctx.moveTo(lx, -30); ctx.lineTo(fx, 0); ctx.stroke();
-      }
+      [[-11, -15], [-5, -6], [7, 5], [13, 16]].forEach(([lx, fx], i) => {
+        // Each long leg steps in turn while it stalks or creeps.
+        const sk = Math.sin(gaitPh + i * Math.PI * 0.9) * 1.6 * gaitAmp;
+        ctx.beginPath(); ctx.moveTo(lx, -30); ctx.lineTo(fx + sk, 0); ctx.stroke();
+      });
       ell(0, -35, 14.5, 6.8, col);
       ctx.strokeStyle = rgb(col); ctx.lineWidth = 4.4; // long neck, head low
       ctx.beginPath(); ctx.moveTo(11, -37); ctx.quadraticCurveTo(19, -36, 23, -31); ctx.stroke();
@@ -1380,7 +1488,9 @@ export class Renderer {
       const col = [0.88, 0.34, 0.11];
       ctx.strokeStyle = rgb(shade(col, 0.75)); ctx.lineWidth = 2.6; // legs splayed
       for (const sg of [-1, 1]) for (let i = 0; i < 3; i++) {
-        ctx.beginPath(); ctx.moveTo(sg * (6 + i * 4), -7); ctx.lineTo(sg * (13 + i * 4.5), 0); ctx.stroke();
+        // A scuttling crab's feet patter alternately as it comes.
+        const sk = Math.sin(gaitPh + (i + (sg > 0 ? 0.5 : 0)) * Math.PI) * 1.2 * gaitAmp;
+        ctx.beginPath(); ctx.moveTo(sg * (6 + i * 4), -7); ctx.lineTo(sg * (13 + i * 4.5) + sk, 0); ctx.stroke();
       }
       ell(0, -11, 15.5, 9, col); // the wide shell
       ctx.fillStyle = rgb(shade(col, 1.25));
@@ -1401,8 +1511,10 @@ export class Renderer {
       const col = [0.60, 0.43, 0.21];
       ctx.strokeStyle = rgb(shade(col, 0.78)); ctx.lineWidth = 2.2;
       for (let i = 0; i < 3; i++) {
-        ctx.beginPath(); ctx.moveTo(-6 + i * 6, -6); ctx.lineTo(-9 + i * 6, 0); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(-4 + i * 6, -6); ctx.lineTo(-1 + i * 6, 0); ctx.stroke();
+        // A creeping scorpion skitters: six feet, fast and small.
+        const sk = Math.sin(gaitPh * 1.6 + i * Math.PI) * 1.3 * gaitAmp;
+        ctx.beginPath(); ctx.moveTo(-6 + i * 6, -6); ctx.lineTo(-9 + i * 6 + sk, 0); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(-4 + i * 6, -6); ctx.lineTo(-1 + i * 6 - sk, 0); ctx.stroke();
       }
       ell(-8, -8.5, 7.5, 5, shade(col, 0.9));
       ell(0, -9, 8, 5.6, col);
@@ -1472,7 +1584,10 @@ export class Renderer {
       eye(1.8, -11.5, '#ff5030', 1.3);
     } else {
       // hawk: wings spread in a shallow V, circling above the rim.
-      const flap = Math.sin(state.time * 6 + c.x) * 4;
+      // Diving, the beat goes fast and deep and the wings tuck lower.
+      const flap = c.state === 'dive'
+        ? Math.sin(state.time * 15 + c.x) * 6 - 2
+        : Math.sin(state.time * 6 + c.x) * 4;
       const col = [0.16, 0.14, 0.20];
       ctx.fillStyle = rgb(col);
       for (const sg of [-1, 1]) {
@@ -1503,6 +1618,16 @@ export class Renderer {
     const dot = Math.sin(p.angle) * Math.cos(th) - Math.cos(p.angle) * Math.sin(th);
     const flip = dot >= 0 ? 1 : -1;
     const bob = p.moving ? Math.abs(Math.sin(state.time * 11)) * 2.2 : 0;
+    // The walk cycle, on the bob's own clock: the stride phase s
+    // swings the two legs against each other, trails the lantern arm
+    // a step behind the stride and flutters the cloak's hem. At rest
+    // s is 0 and the figure stands in its old pose — but it breathes:
+    // a slow rise of everything above the legs, under a pixel, from
+    // state.time alone like every other flicker in this renderer.
+    const s = p.moving ? Math.sin(state.time * 11) : 0;
+    const breath = p.moving ? 0 : (Math.sin(state.time * 1.9) * 0.5 + 0.5) * 0.9;
+    const sway = -s * 2.2, swayY = Math.abs(s) * 0.8;
+    const fl = p.moving ? Math.sin(state.time * 11 - 0.7) * 1.6 : 0;
     const tonight = NIGHTS[Math.min(state.day, 12) - 1];
     const lm = state.phase === 'night' && tonight && tonight.eclipse ? ECLIPSE.lightMult : 1;
     this.place(p.x, p.z, (ctx) => {
@@ -1510,23 +1635,29 @@ export class Renderer {
       ctx.beginPath(); ctx.ellipse(0, -1, 17, 3.6, 0, 0, Math.PI * 2); ctx.fill();
       ctx.save();
       ctx.translate(0, -bob);
-      // Legs mid-stride, boots dark.
+      // Legs: at rest the old mid-stride stance; walking, the stride
+      // phase steps them — knee and foot travel with s, against each
+      // other, so the run reads as steps and not a glide.
       ctx.strokeStyle = 'rgb(38,38,50)'; ctx.lineWidth = 6.4; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(-1, -44); ctx.lineTo(-9, -22); ctx.lineTo(-11, -1); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(1, -44); ctx.lineTo(8, -24); ctx.lineTo(13, -2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-1, -44); ctx.lineTo(-9 + 4.5 * s, -22); ctx.lineTo(-11 + 8 * s, -1); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(1, -44); ctx.lineTo(8 - 4.5 * s, -24); ctx.lineTo(13 - 8 * s, -2); ctx.stroke();
       ctx.lineCap = 'butt';
+      ctx.save();
+      ctx.translate(0, -breath); // everything above the legs breathes
       if (p.hidepack) { // the hide pack, behind the back
         ctx.fillStyle = rgb([0.45, 0.32, 0.20]);
         ctx.fillRect(-19, -74, 10, 19); this.out(ctx);
       }
       // The ember cloak: our one warm accent, bold against the dark.
+      // Its hem flutters a step behind the stride (fl), while the
+      // shoulders and belt hold still.
       ctx.fillStyle = 'rgb(232,100,30)';
       ctx.beginPath();
-      ctx.moveTo(-10.5, -42); ctx.lineTo(10.5, -42); ctx.lineTo(8, -79); ctx.lineTo(-7.5, -79);
+      ctx.moveTo(-10.5 + fl, -42); ctx.lineTo(10.5 + fl * 0.6, -42); ctx.lineTo(8, -79); ctx.lineTo(-7.5, -79);
       ctx.closePath(); ctx.fill(); this.out(ctx);
       ctx.fillStyle = 'rgba(120,40,8,0.55)';
       ctx.beginPath();
-      ctx.moveTo(2, -42); ctx.lineTo(10.5, -42); ctx.lineTo(8, -79); ctx.lineTo(2.5, -79);
+      ctx.moveTo(2 + fl * 0.85, -42); ctx.lineTo(10.5 + fl * 0.6, -42); ctx.lineTo(8, -79); ctx.lineTo(2.5, -79);
       ctx.closePath(); ctx.fill();
       ctx.fillStyle = 'rgb(246,198,92)'; // belt
       ctx.fillRect(-10.5, -47.5, 21, 3.6);
@@ -1542,16 +1673,17 @@ export class Renderer {
         const tx = long ? 33 : 26, ty = long ? -90 : -74;
         ctx.beginPath(); ctx.moveTo(tx - 3.4, ty + 6); ctx.lineTo(tx + 3.4, ty + 6); ctx.lineTo(tx + (long ? 3.4 : 2.4), ty - 7); ctx.closePath(); ctx.fill();
       }
-      // Lantern arm, back: the cage and its warm heart.
+      // Lantern arm, back: the cage and its warm heart. The arm
+      // trails the stride (sway), so the light swings as he walks.
       ctx.strokeStyle = 'rgb(196,80,24)'; ctx.lineWidth = 5;
-      ctx.beginPath(); ctx.moveTo(-7, -68); ctx.lineTo(-16, -54); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-7, -68); ctx.lineTo(-16 + sway, -54 + swayY); ctx.stroke();
       if (p.lantern) {
         ctx.fillStyle = 'rgb(38,32,26)';
-        ctx.fillRect(-21.5, -53, 9.5, 12); this.out(ctx);
+        ctx.fillRect(-21.5 + sway, -53 + swayY, 9.5, 12); this.out(ctx);
         ctx.fillStyle = 'rgb(255,198,84)';
-        ctx.fillRect(-19.3, -50.4, 5.1, 6.8);
+        ctx.fillRect(-19.3 + sway, -50.4 + swayY, 5.1, 6.8);
       }
-      if (p.torch) this.flamePx(ctx, -17, -56, 13 * (2 - lm) / 1.5, 1 + Math.sin(state.time * 9.1) * 0.15);
+      if (p.torch) this.flamePx(ctx, -17 + sway, -56 + swayY, 13 * (2 - lm) / 1.5, 1 + Math.sin(state.time * 9.1) * 0.15);
       // Head in its hood, face in profile shadow.
       ctx.fillStyle = 'rgb(34,36,48)';
       ctx.beginPath(); ctx.arc(0.5, -86, 10, 0, Math.PI * 2); ctx.fill(); this.out(ctx);
@@ -1565,6 +1697,7 @@ export class Renderer {
       // Scarf tail, ember red, behind the neck.
       ctx.fillStyle = 'rgb(178,44,28)';
       ctx.beginPath(); ctx.moveTo(-8, -78); ctx.lineTo(-15.5, -70); ctx.lineTo(-7.5, -68.5); ctx.closePath(); ctx.fill();
+      ctx.restore(); // the breathing lift
       ctx.restore();
     }, { flip, scale: 1.8 });
   }
@@ -1594,6 +1727,24 @@ export class Renderer {
     const thL = Math.atan2(L.x, L.z);
     const thC = Math.atan2(state.fire.x, state.fire.z);
     const flip = wrapAngle(thC - thL) >= 0 ? 1 : -1; // face the camp
+    // The stride, keyed to the sim's own lord logic: a lord walks
+    // while it is still closing on its target — the decoy or the
+    // fire for the Pilgrim, the fire for the Shepherd (unless the
+    // salt circle already holds him), the beacon for the King — and
+    // stands once it arrives to stamp or to hold. The Mother never
+    // arrives: she orbits the fire all night. The phase is
+    // state.time, so a frozen frame freezes the stride mid-step.
+    let walking = false;
+    if (L.type === 'pilgrim') {
+      const t = state.decoy && state.decoy.fuel > 0 ? state.decoy : state.fire;
+      walking = Math.hypot(L.x - t.x, L.z - t.z) > 4;
+    } else if (L.type === 'shepherd') {
+      const d = Math.hypot(L.x - state.fire.x, L.z - state.fire.z);
+      walking = d > 2.5 && !(state.saltCircle && d < 11.5);
+    } else if (L.type === 'king') {
+      walking = Math.hypot(L.x - state.beacon.x, L.z - state.beacon.z) > 3;
+    } else walking = true; // the mother orbits
+    this.lordGait = walking ? Math.sin(state.time * 2.6 + L.x) : 0;
     this.place(L.x, L.z, (ctx) => {
       ctx.fillStyle = 'rgba(4,6,14,0.34)';
       ctx.beginPath(); ctx.ellipse(0, -1, 30, 5, 0, 0, Math.PI * 2); ctx.fill();
@@ -1642,18 +1793,22 @@ export class Renderer {
   // light finds the figure only through the gold rim the silhouette
   // underlay lays along its fire-facing edge.
   pilgrim(ctx, state) {
-    // Stilt legs in a walking stride: one foot reaches ahead toward
-    // the camp, one trails behind — the stride that carries the
-    // Pilgrim over the fire ring. The hips meet under the body.
+    // Stilt legs: at rest the standing stride — one foot ahead
+    // toward the camp, one trailing — and walking (lordGait ≠ 0)
+    // the feet trade places around it, the stride that carries the
+    // Pilgrim over the fire ring. The hips meet under the body and
+    // the crossbars are strung between the stilts wherever they are.
+    const s = this.lordGait || 0;
+    const fx = 46 + s * 11, bx = -40 - s * 11;
     ctx.strokeStyle = 'rgb(19,19,27)'; ctx.lineWidth = 5.4;
-    ctx.beginPath(); ctx.moveTo(46, 0); ctx.lineTo(2, -138); ctx.stroke(); // front leg
-    ctx.beginPath(); ctx.moveTo(-40, 0); ctx.lineTo(-2, -138); ctx.stroke(); // back leg
+    ctx.beginPath(); ctx.moveTo(fx, 0); ctx.lineTo(2, -138); ctx.stroke(); // front leg
+    ctx.beginPath(); ctx.moveTo(bx, 0); ctx.lineTo(-2, -138); ctx.stroke(); // back leg
     ctx.lineWidth = 3.4; // crossbars strung between the stilts
     for (const y of [-72, -110]) {
       const t = -y / 138;
       ctx.beginPath();
-      ctx.moveTo(-40 + 38 * t, y);
-      ctx.lineTo(46 - 44 * t, y);
+      ctx.moveTo(bx + (-2 - bx) * t, y);
+      ctx.lineTo(fx + (2 - fx) * t, y);
       ctx.stroke();
     }
     // The body: a long near-black oval on the hips, shoulders at
@@ -1668,17 +1823,19 @@ export class Renderer {
     ctx.bezierCurveTo(-23, -176, -16, -194, 0, -196);
     ctx.fill(); this.out(ctx);
     // The long neck: it rises out of the shoulders and leans toward
-    // the camp, and the mask hangs at its end.
+    // the camp, and the mask hangs at its end. Walking, the neck and
+    // mask sway a little with the stride (s), lagging the feet.
+    const nx = s * 2.4;
     ctx.strokeStyle = 'rgb(13,13,20)'; ctx.lineWidth = 10.5; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(1, -189); ctx.quadraticCurveTo(8, -211, 16, -224); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(1, -189); ctx.quadraticCurveTo(8 + s * 1.8, -211, 16 + nx, -224); ctx.stroke();
     ctx.lineCap = 'butt';
     // The bone mask and its long beak, tipped down toward the camp.
     ctx.fillStyle = 'rgb(240,234,218)';
-    ctx.beginPath(); ctx.arc(19, -231, 12.5, 0, Math.PI * 2); ctx.fill(); this.out(ctx);
+    ctx.beginPath(); ctx.arc(19 + nx, -231, 12.5, 0, Math.PI * 2); ctx.fill(); this.out(ctx);
     ctx.fillStyle = 'rgb(207,199,178)';
-    ctx.beginPath(); ctx.moveTo(25, -238); ctx.lineTo(52, -214); ctx.lineTo(23, -222); ctx.closePath(); ctx.fill(); this.out(ctx);
+    ctx.beginPath(); ctx.moveTo(25 + nx, -238); ctx.lineTo(52 + nx, -214); ctx.lineTo(23 + nx, -222); ctx.closePath(); ctx.fill(); this.out(ctx);
     ctx.fillStyle = 'rgb(16,14,20)';
-    ctx.beginPath(); ctx.arc(22, -233, 2.2, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(22 + nx, -233, 2.2, 0, Math.PI * 2); ctx.fill();
     // The lantern arm, out of the body's side, and its warm heart.
     ctx.strokeStyle = 'rgb(24,24,32)'; ctx.lineWidth = 4.4;
     ctx.beginPath(); ctx.moveTo(-15, -168); ctx.lineTo(-33, -150); ctx.stroke();
@@ -1692,6 +1849,10 @@ export class Renderer {
   // neck, the crook, a lantern. Like the Pilgrim, a near-black
   // silhouette with one pale face.
   shepherd(ctx, state) {
+    // A robe has no legs to step with: walking, the whole figure
+    // rocks a little on the stride phase; at rest it stands exact.
+    ctx.save();
+    ctx.translate((this.lordGait || 0) * 0.8, 0);
     ctx.fillStyle = 'rgb(15,15,22)'; // robe
     ctx.beginPath();
     ctx.moveTo(-33, 0); ctx.lineTo(33, 0); ctx.lineTo(11, -148); ctx.lineTo(-12, -152);
@@ -1714,6 +1875,7 @@ export class Renderer {
     ctx.fillRect(25.5, -128, 11, 13.5); this.out(ctx);
     ctx.fillStyle = 'rgb(255,198,84)';
     ctx.fillRect(28.1, -125.4, 5.8, 8.2);
+    ctx.restore();
   }
 
   // The Ashmother: wide dark wings over a round body, the head on a
@@ -1746,13 +1908,19 @@ export class Renderer {
     ctx.beginPath(); ctx.moveTo(5, -126); ctx.quadraticCurveTo(14, -142, 22, -146); ctx.stroke();
     ctx.strokeStyle = 'rgb(14,13,20)'; ctx.lineWidth = 3.4; // legs
     for (const lx of [-15, -5, 6, 15]) {
-      ctx.beginPath(); ctx.moveTo(lx, -48); ctx.lineTo(lx * 1.35, 0); ctx.stroke();
+      // Her legs trail and sway under her, on the wings' own beat.
+      const tr = Math.sin(state.time * 2.2 + lx * 0.8) * 1.3;
+      ctx.beginPath(); ctx.moveTo(lx, -48); ctx.lineTo(lx * 1.35 + tr, 0); ctx.stroke();
     }
     eye2(ctx, 4.4, -118, '#ffb62e');
   }
 
   // The Hollow King: a black robe, a pale face, a crown of gold.
   king(ctx, state) {
+    // Like the Shepherd's, the King's robe rocks on the stride
+    // phase while he walks the rim toward the beacon.
+    ctx.save();
+    ctx.translate((this.lordGait || 0) * 0.8, 0);
     ctx.fillStyle = 'rgb(15,15,23)'; // robe
     ctx.beginPath();
     ctx.moveTo(-31, 0); ctx.lineTo(31, 0); ctx.lineTo(16, -156); ctx.lineTo(-16, -156);
@@ -1777,6 +1945,7 @@ export class Renderer {
     ctx.beginPath(); ctx.moveTo(27, -52); ctx.lineTo(35, -146); ctx.stroke();
     ctx.fillStyle = 'rgb(246,198,60)';
     ctx.beginPath(); ctx.arc(35.8, -152, 6.4, 0, Math.PI * 2); ctx.fill(); this.out(ctx);
+    ctx.restore();
   }
 
   // ---- the rescue ship, in profile on the horizon ---------------------------
