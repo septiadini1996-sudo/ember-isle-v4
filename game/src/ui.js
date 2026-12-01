@@ -4,7 +4,7 @@
 // simulation state or the static design tables it runs on.
 import {
   CLOCK, PLAYER, RECIPES, BEACON_COSTS, CREATURES, WEATHER, NIGHTS, LORDS,
-  FEATS, BOONS, ZONES, MATERIALS, CRAFT, ECLIPSE, frontSpeed,
+  FEATS, BOONS, ZONES, SECTORS, MATERIALS, CRAFT, ECLIPSE, frontSpeed,
 } from './config.js';
 import {
   clockString, phaseSecondsLeft, forecast, frontInfo, proofStrip, packCount,
@@ -444,12 +444,51 @@ function buildCampaign(state) {
     `<span class="feat${state.feats.includes(f.id) ? ' done' : ''}">${f.name}</span>`).join('');
   const boons = BOONS.map((b) =>
     `<span class="boon-chip${state.boons.includes(b.id) ? ' kept' : ''}">${b.name}</span>`).join('');
-  const sectors = ZONES.filter((z) => z.id !== 'crater' && z.id !== 'shoreline');
-  const tags = sectors.map((z, i) => {
-    const a = ((i * 60 + 30) * Math.PI) / 180;
-    const x = 126 + 86 * Math.sin(a), y = 126 - 86 * Math.cos(a);
-    return `<div class="zone-tag" style="left:${x.toFixed(0)}px;top:${y.toFixed(0)}px">${z.name}</div>`;
-  }).join('');
+  // The campaign disc: the ring drawn as a map. The six land zones are
+  // wedges at their true sector bearings, the crater is the hub, the
+  // shoreline is the outer ring, and a dashed gold orbit on the rim
+  // carries a pair of creature eyes for every wedge. The camp stands on
+  // the rim at its true bearing; the sun is up — the run is done.
+  const P = (r, deg) => {
+    const a = (deg * Math.PI) / 180;
+    return [126 + r * Math.sin(a), 126 - r * Math.cos(a)];
+  };
+  let disc = '';
+  SECTORS.forEach(([from, id], i) => {
+    let to = SECTORS[(i + 1) % SECTORS.length][0];
+    if (to <= from) to += 360;
+    const z = ZONES.find((zz) => zz.id === id);
+    const [x1, y1] = P(108, from), [x2, y2] = P(108, to);
+    const [x3, y3] = P(36, to), [x4, y4] = P(36, from);
+    disc += `<path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} A 108 108 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)} L ${x3.toFixed(1)} ${y3.toFixed(1)} A 36 36 0 0 0 ${x4.toFixed(1)} ${y4.toFixed(1)} Z" fill="${z.tint}" fill-opacity="0.5" stroke="rgba(245,185,33,0.25)"/>`;
+    const mid = from + (to - from) / 2;
+    const [ex, ey] = P(108, mid);
+    const ta = (mid * Math.PI) / 180, tx = Math.cos(ta), ty = Math.sin(ta);
+    disc += `<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="5.5" fill="#7fe7ff" opacity="0.12"/>` +
+      `<circle cx="${(ex - tx * 3.4).toFixed(1)}" cy="${(ey - ty * 3.4).toFixed(1)}" r="1.7" fill="#7fe7ff"/>` +
+      `<circle cx="${(ex + tx * 3.4).toFixed(1)}" cy="${(ey + ty * 3.4).toFixed(1)}" r="1.7" fill="#7fe7ff"/>`;
+    const words = z.name.split(' ');
+    const [nx, ny] = P(74, mid);
+    disc += words.length > 1
+      ? `<text x="${nx.toFixed(1)}" y="${(ny - 1).toFixed(1)}" class="disc-name">${words[0]}</text><text x="${nx.toFixed(1)}" y="${(ny + 10).toFixed(1)}" class="disc-name">${words.slice(1).join(' ')}</text>`
+      : `<text x="${nx.toFixed(1)}" y="${(ny + 3).toFixed(1)}" class="disc-name">${z.name}</text>`;
+  });
+  const fireDeg = (Math.atan2(state.fire.x, -state.fire.z) * 180) / Math.PI;
+  const fireR = (Math.hypot(state.fire.x, state.fire.z) / 46) * 108;
+  const [fx, fy] = P(fireR, fireDeg);
+  const [ux, uy] = P(fireR + 16, fireDeg);
+  const [gx, gy] = P(92, 95);
+  const discSvg = `<svg width="252" height="252" viewBox="0 0 252 252">` +
+    `<circle cx="126" cy="126" r="117" fill="none" stroke="#d9c48a" stroke-width="11" opacity="0.45"/>` +
+    disc +
+    `<circle cx="126" cy="126" r="108" fill="none" stroke="#f5b921" stroke-width="1.6" stroke-dasharray="4 5" opacity="0.85"/>` +
+    `<circle cx="${gx.toFixed(1)}" cy="${gy.toFixed(1)}" r="15" fill="#f5b921" opacity="0.16"/><circle cx="${gx.toFixed(1)}" cy="${gy.toFixed(1)}" r="9" fill="#f5b921" opacity="0.95"/>` +
+    `<circle cx="126" cy="126" r="36" fill="#6b4a3a" fill-opacity="0.85" stroke="rgba(245,185,33,0.35)"/>` +
+    `<text x="126" y="122" class="disc-name gold">ASHFALL</text><text x="126" y="134" class="disc-name gold">CRATER</text>` +
+    `<path d="M ${(fx - 6).toFixed(1)} ${fy.toFixed(1)} L ${fx.toFixed(1)} ${(fy - 8).toFixed(1)} L ${(fx + 6).toFixed(1)} ${fy.toFixed(1)} Z" fill="none" stroke="#f5b921" stroke-width="1.6"/>` +
+    `<circle cx="${fx.toFixed(1)}" cy="${(fy - 3).toFixed(1)}" r="2.2" fill="#ff8c2e"/>` +
+    `<text x="${ux.toFixed(1)}" y="${(uy + 3).toFixed(1)}" class="disc-name gold">YOU</text>` +
+    `<text x="126" y="240" class="disc-name">THE SHORELINE — ALL ROUND THE RIM</text></svg>`;
   const harvest = state.world.nodes.filter((n) => n.kind !== 'garden');
   const standing = harvest.filter((n) => n.hits > 0).length;
   const stats = [
@@ -463,7 +502,7 @@ function buildCampaign(state) {
     `<div class="cat-name">CAMPAIGN GRADE</div><div style="display:flex;gap:12px;align-items:center"><span id="grade-big">${g.grade}</span><span style="font-size:11.5px;line-height:1.5">NEXT: ${g.next}<br>BEACON STAGE ${state.beacon.stage} OF 5 · ${'●'.repeat(state.beacon.stage)}${'○'.repeat(5 - state.beacon.stage)}</span></div>` +
     `<div class="cat-name">FEATS — ${state.feats.length} OF ${FEATS.length}</div><div class="feat-grid">${feats}</div></div>` +
     `<div class="camp-col"><div class="cat-name">DAWN BOONS — ${state.boons.length} OF 18 KEPT</div><div>${boons}</div>` +
-    `<div class="cat-name">THE EIGHT ZONES — ONE ISLAND</div><div id="zone-wheel">${tags}<div class="zone-tag center" style="left:126px;top:118px">ASHFALL<br>CRATER</div><div class="zone-tag" style="left:126px;top:232px;width:200px">THE SHORELINE — ALL ROUND THE RIM</div></div>` +
+    `<div class="cat-name">THE EIGHT ZONES — ONE ISLAND</div><div id="zone-wheel">${discSvg}</div>` +
     `<div class="cat-name">THE LEDGER</div><div id="campaign-stats">${stats}</div></div>`);
 }
 
