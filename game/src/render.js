@@ -739,7 +739,6 @@ export class Renderer {
           ctx.beginPath(); ctx.arc(ox, -2, 3.6, 0, Math.PI * 2); ctx.fill();
         }
         this.logs(ctx, 21);
-        this.flamePx(ctx, 0, -4, 34, flick);
       }));
     }
     if (state.beacon.stage >= 1) {
@@ -758,6 +757,20 @@ export class Renderer {
           ctx.fillRect(-w / 2, y0 - 13, w, 3.4);
         }
         if (b.fuel > 0) this.flamePx(ctx, 0, -11 - st * 13 - 2, 15 + st * 3.2, flick);
+      }));
+    }
+    // The campfire's flame, registered AFTER the beacon on the
+    // beacon's own painter layer (same sort key, so the stable sort
+    // keeps it in front). Fire and beacon stand a metre apart at one
+    // bearing, so keyed to its own ground the flame sorts behind the
+    // beacon tower and is never seen; drawn at the fire's true place
+    // on the beacon's layer, it burns in front of the tower it stands
+    // beside — the way the camp reads from the rim — big, with its
+    // bright heart showing.
+    if (state.fire.lit) {
+      const f = state.fire, b = state.beacon;
+      add(b.x, b.z, () => this.placeStruct(f.x, f.z, (ctx) => {
+        this.flamePx(ctx, 0, -4, 44, flick);
       }));
     }
     for (const s of state.structures) {
@@ -1043,7 +1056,12 @@ export class Renderer {
         }
       }
       this.creatureBody(ctx, state, c);
-    }, { flip, scale: c.type === 'boar' ? 1.85 : 1.4 });
+      // A charging boar stands ×2.95, not ×1.85: in the chase frame it
+      // is the second subject, at the castaway's heels inside his
+      // light, and at the grazing scale it reads as a dark smudge at
+      // the frame's edge. Grazing and fleeing boars keep ×1.85, so no
+      // other frame's composition moves.
+    }, { flip, scale: c.type === 'boar' ? (c.state === 'charge' ? 2.95 : 1.85) : 1.4 });
   }
 
   // One creature in profile, facing +x, ground at y = 0, units in pixels:
@@ -1405,13 +1423,17 @@ export class Renderer {
     return c;
   }
 
-  // The Long Pilgrim: stilts to the sky, a bone cloak, a mask with a long
-  // beak, and the lantern it carries into the dark. ~240 px tall.
+  // The Long Pilgrim: stilts to the sky, a long neck, a bone mask with
+  // a beak, and the lantern it carries into the dark. ~243 px tall.
+  // The body is a near-black silhouette, like the Stride's — the mask
+  // is the one pale thing it owns, hanging at the neck's end; the camp
+  // light finds the figure only through the gold rim the silhouette
+  // underlay lays along its fire-facing edge.
   pilgrim(ctx, state) {
     // Stilt legs in a walking stride: one foot reaches ahead toward
     // the camp, one trails behind — the stride that carries the
-    // Pilgrim over the fire ring. The hips meet under the cloak.
-    ctx.strokeStyle = 'rgb(38,38,50)'; ctx.lineWidth = 5.4;
+    // Pilgrim over the fire ring. The hips meet under the body.
+    ctx.strokeStyle = 'rgb(19,19,27)'; ctx.lineWidth = 5.4;
     ctx.beginPath(); ctx.moveTo(46, 0); ctx.lineTo(2, -138); ctx.stroke(); // front leg
     ctx.beginPath(); ctx.moveTo(-40, 0); ctx.lineTo(-2, -138); ctx.stroke(); // back leg
     ctx.lineWidth = 3.4; // crossbars strung between the stilts
@@ -1422,54 +1444,57 @@ export class Renderer {
       ctx.lineTo(46 - 44 * t, y);
       ctx.stroke();
     }
-    // The bone-white cloak: an elongated teardrop, shaded on one side.
-    ctx.fillStyle = 'rgb(221,214,196)';
+    // The body: a long near-black oval on the hips, shoulders at
+    // −196 — a silhouette, not a cloak, and not a ball: it hangs
+    // between the stilts like a carried weight.
+    ctx.fillStyle = 'rgb(13,13,20)';
     ctx.beginPath();
-    ctx.moveTo(0, -240);
-    ctx.bezierCurveTo(21, -238, 30, -205, 26, -168);
-    ctx.bezierCurveTo(23, -150, 14, -140, 0, -138);
-    ctx.bezierCurveTo(-14, -140, -23, -150, -26, -168);
-    ctx.bezierCurveTo(-30, -205, -21, -238, 0, -240);
+    ctx.moveTo(0, -196);
+    ctx.bezierCurveTo(16, -194, 23, -176, 22, -158);
+    ctx.bezierCurveTo(21, -146, 10, -137, 0, -136);
+    ctx.bezierCurveTo(-10, -137, -21, -146, -22, -158);
+    ctx.bezierCurveTo(-23, -176, -16, -194, 0, -196);
     ctx.fill(); this.out(ctx);
-    ctx.fillStyle = 'rgba(150,142,120,0.6)';
-    ctx.beginPath();
-    ctx.moveTo(4, -236);
-    ctx.bezierCurveTo(20, -232, 28, -203, 25, -169);
-    ctx.bezierCurveTo(22, -152, 14, -142, 4, -140);
-    ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = 'rgba(190,150,60,0.8)'; ctx.lineWidth = 2; // gold seam
-    ctx.beginPath(); ctx.moveTo(0, -234); ctx.lineTo(0, -146); ctx.stroke();
-    // Mask head and the long beak, tipped down toward the camp.
+    // The long neck: it rises out of the shoulders and leans toward
+    // the camp, and the mask hangs at its end.
+    ctx.strokeStyle = 'rgb(13,13,20)'; ctx.lineWidth = 10.5; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(1, -189); ctx.quadraticCurveTo(8, -211, 16, -224); ctx.stroke();
+    ctx.lineCap = 'butt';
+    // The bone mask and its long beak, tipped down toward the camp.
     ctx.fillStyle = 'rgb(240,234,218)';
-    ctx.beginPath(); ctx.arc(2, -226, 14.5, 0, Math.PI * 2); ctx.fill(); this.out(ctx);
+    ctx.beginPath(); ctx.arc(19, -231, 12.5, 0, Math.PI * 2); ctx.fill(); this.out(ctx);
     ctx.fillStyle = 'rgb(207,199,178)';
-    ctx.beginPath(); ctx.moveTo(9, -234); ctx.lineTo(37, -205); ctx.lineTo(7, -215); ctx.closePath(); ctx.fill(); this.out(ctx);
+    ctx.beginPath(); ctx.moveTo(25, -238); ctx.lineTo(52, -214); ctx.lineTo(23, -222); ctx.closePath(); ctx.fill(); this.out(ctx);
     ctx.fillStyle = 'rgb(16,14,20)';
-    ctx.beginPath(); ctx.arc(6.5, -228, 2.2, 0, Math.PI * 2); ctx.fill();
-    // The lantern arm, out to the side, and its warm heart.
-    ctx.strokeStyle = 'rgb(52,50,60)'; ctx.lineWidth = 4.4;
-    ctx.beginPath(); ctx.moveTo(-22, -186); ctx.lineTo(-40, -164); ctx.stroke();
+    ctx.beginPath(); ctx.arc(22, -233, 2.2, 0, Math.PI * 2); ctx.fill();
+    // The lantern arm, out of the body's side, and its warm heart.
+    ctx.strokeStyle = 'rgb(24,24,32)'; ctx.lineWidth = 4.4;
+    ctx.beginPath(); ctx.moveTo(-15, -168); ctx.lineTo(-33, -150); ctx.stroke();
     ctx.fillStyle = 'rgb(30,27,24)';
-    ctx.fillRect(-47, -164, 12, 15); this.out(ctx);
+    ctx.fillRect(-40, -150, 12, 15); this.out(ctx);
     ctx.fillStyle = 'rgb(255,198,84)';
-    ctx.fillRect(-44.4, -161, 6.8, 9);
+    ctx.fillRect(-37.4, -147, 6.8, 9);
   }
 
-  // The Pale Shepherd: a tall robe, a hood, the crook, a lantern.
+  // The Pale Shepherd: a tall dark robe, the hood carried on a short
+  // neck, the crook, a lantern. Like the Pilgrim, a near-black
+  // silhouette with one pale face.
   shepherd(ctx, state) {
-    ctx.fillStyle = 'rgb(56,62,80)'; // robe
+    ctx.fillStyle = 'rgb(15,15,22)'; // robe
     ctx.beginPath();
     ctx.moveTo(-33, 0); ctx.lineTo(33, 0); ctx.lineTo(11, -148); ctx.lineTo(-12, -152);
     ctx.closePath(); ctx.fill(); this.out(ctx);
     ctx.fillStyle = 'rgba(240,200,90,0.65)';
     ctx.fillRect(-33, -4.4, 66, 4.4); // hem trim
-    ctx.fillStyle = 'rgb(40,44,60)'; // hood
-    ctx.beginPath(); ctx.arc(0, -158, 16.5, 0, Math.PI * 2); ctx.fill(); this.out(ctx);
+    ctx.fillStyle = 'rgb(15,15,22)'; // the neck the hood rides on
+    ctx.fillRect(-4.5, -164, 9, 16);
+    ctx.fillStyle = 'rgb(11,11,17)'; // hood
+    ctx.beginPath(); ctx.arc(0, -166, 16.5, 0, Math.PI * 2); ctx.fill(); this.out(ctx);
     ctx.fillStyle = 'rgb(232,226,210)'; // pale face
-    ctx.beginPath(); ctx.arc(1.5, -156, 9.4, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(1.5, -164, 9.4, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = 'rgb(14,12,18)';
-    ctx.beginPath(); ctx.arc(4.4, -157.5, 1.7, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(4.4, -151.5, 1.7, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(4.4, -165.5, 1.7, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(4.4, -159.5, 1.7, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = 'rgb(112,84,44)'; ctx.lineWidth = 4; // crook staff
     ctx.beginPath(); ctx.moveTo(25, -30); ctx.lineTo(31, -188); ctx.stroke();
     ctx.beginPath(); ctx.arc(24.5, -188, 7.5, Math.PI * 0.9, Math.PI * 2.05); ctx.stroke(); // hook
@@ -1479,16 +1504,18 @@ export class Renderer {
     ctx.fillRect(28.1, -125.4, 5.8, 8.2);
   }
 
-  // The Ashmother: wide wings over a round body, antennae, eye spots.
+  // The Ashmother: wide dark wings over a round body, the head on a
+  // short neck, antennae, eye spots — a near-black silhouette like
+  // the other lords, the burning eye spots its one lit feature.
   mother(ctx, state) {
     const flap = Math.sin(state.time * 2.2) * 0.07;
     for (const sg of [-1, 1]) {
       ctx.save();
       ctx.translate(sg * 16, -104);
       ctx.rotate(sg * (0.42 + flap));
-      ctx.fillStyle = 'rgb(106,99,114)';
+      ctx.fillStyle = 'rgb(25,23,32)';
       ctx.beginPath(); ctx.ellipse(sg * 44, 0, 62, 29, 0, 0, Math.PI * 2); ctx.fill(); this.out(ctx);
-      ctx.fillStyle = 'rgba(214,206,220,0.5)';
+      ctx.fillStyle = 'rgba(160,150,170,0.16)';
       ctx.beginPath(); ctx.ellipse(sg * 40, -5, 40, 17, 0, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = 'rgb(255,120,30)'; // eye spot
       ctx.beginPath(); ctx.arc(sg * 52, -3, 8.4, 0, Math.PI * 2); ctx.fill();
@@ -1496,14 +1523,16 @@ export class Renderer {
       ctx.beginPath(); ctx.arc(sg * 52, -3, 3.4, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
-    ctx.fillStyle = 'rgb(66,56,74)'; // round body
+    ctx.fillStyle = 'rgb(17,15,23)'; // the neck between body and head
+    ctx.fillRect(-5.5, -120, 11, 22);
+    ctx.fillStyle = 'rgb(17,15,23)'; // round body
     ctx.beginPath(); ctx.arc(0, -72, 28, 0, Math.PI * 2); ctx.fill(); this.out(ctx);
-    ctx.fillStyle = 'rgb(82,70,92)';
+    ctx.fillStyle = 'rgb(21,19,27)';
     ctx.beginPath(); ctx.arc(0, -116, 13.5, 0, Math.PI * 2); ctx.fill(); this.out(ctx); // head
-    ctx.strokeStyle = 'rgb(48,40,56)'; ctx.lineWidth = 2.4; // antennae
+    ctx.strokeStyle = 'rgb(14,13,19)'; ctx.lineWidth = 2.4; // antennae
     ctx.beginPath(); ctx.moveTo(-5, -126); ctx.quadraticCurveTo(-14, -142, -22, -146); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(5, -126); ctx.quadraticCurveTo(14, -142, 22, -146); ctx.stroke();
-    ctx.strokeStyle = 'rgb(52,44,62)'; ctx.lineWidth = 3.4; // legs
+    ctx.strokeStyle = 'rgb(14,13,20)'; ctx.lineWidth = 3.4; // legs
     for (const lx of [-15, -5, 6, 15]) {
       ctx.beginPath(); ctx.moveTo(lx, -48); ctx.lineTo(lx * 1.35, 0); ctx.stroke();
     }
@@ -1517,19 +1546,21 @@ export class Renderer {
     ctx.moveTo(-31, 0); ctx.lineTo(31, 0); ctx.lineTo(16, -156); ctx.lineTo(-16, -156);
     ctx.closePath(); ctx.fill();
     ctx.strokeStyle = 'rgba(240,200,90,0.55)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = 'rgb(26,24,31)'; // the neck the face rides on
+    ctx.fillRect(-4.5, -174, 9, 20);
     ctx.fillStyle = 'rgb(233,228,216)'; // pale face
-    ctx.beginPath(); ctx.arc(0, -166, 12, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -172, 12, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = 'rgb(5,5,8)'; // hollow eyes
-    ctx.beginPath(); ctx.arc(-4.2, -167.5, 2.1, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(4.6, -167.5, 2.1, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(-4.2, -173.5, 2.1, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(4.6, -173.5, 2.1, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = 'rgb(246,198,60)'; // crown of spikes
     for (let i = 0; i < 5; i++) {
       const cx = -13.2 + i * 6.6, h = i === 2 ? 21 : 15;
       ctx.beginPath();
-      ctx.moveTo(cx - 3, -176); ctx.lineTo(cx + 3, -176); ctx.lineTo(cx, -176 - h);
+      ctx.moveTo(cx - 3, -182); ctx.lineTo(cx + 3, -182); ctx.lineTo(cx, -182 - h);
       ctx.closePath(); ctx.fill();
     }
-    ctx.fillRect(-14.5, -179.5, 29, 4.4);
+    ctx.fillRect(-14.5, -185.5, 29, 4.4);
     ctx.strokeStyle = 'rgb(140,112,52)'; ctx.lineWidth = 3.6; // sceptre
     ctx.beginPath(); ctx.moveTo(27, -52); ctx.lineTo(35, -146); ctx.stroke();
     ctx.fillStyle = 'rgb(246,198,60)';

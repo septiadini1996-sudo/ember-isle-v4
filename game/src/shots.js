@@ -547,9 +547,17 @@ export function makeShot(name) {
     }
     state.toast = '';
     const p = state.player;
+    // The camera watches the midpoint of runner and boar. The freeze
+    // above is the closest moment the charge offers (4.0 m, almost
+    // purely tangential), and at the rim's projection that is ~200 px
+    // of screen: centred on the runner alone it strands the boar at
+    // the frame's left edge, so the focus sits between the two and
+    // the pair straddles the middle of the frame. The eye shifts by
+    // the same delta, so the framing's size is unchanged.
+    const mx = (p.x + boar.x) / 2, mz = (p.z + boar.z) / 2;
     return {
       state,
-      cam: { eye: [p.x + 4, 5.5, p.z + 9], target: [p.x, 1.2, p.z], zoom: 1.7, rim: 0.66 },
+      cam: { eye: [mx + 4, 5.5, mz + 9], target: [mx, 1.2, mz], zoom: 1.7, rim: 0.66 },
       overlay: 'chase',
     };
   }
