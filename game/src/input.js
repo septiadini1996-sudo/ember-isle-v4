@@ -12,8 +12,9 @@
 //
 // Keys: E gather · Q eat · F thrust · R feed (the fire, or the beacon when
 // you stand on it) · X flare · B bandage · V waterskin · G salve ·
-// Z antidote · T tonic. Crafting is by mouse: the quick-craft bar and the
-// catalog (C). The campaign panel is M.
+// Z antidote · T tonic · H king's salve · U ash draught · J ash incense.
+// Crafting is by mouse: the quick-craft bar and the catalog (C). The
+// campaign panel is M.
 
 export function createInput() {
   return {
@@ -69,6 +70,9 @@ export function bindInput(input, canvas, onPause) {
     else if (e.code === 'KeyG') input.use = 'salve';
     else if (e.code === 'KeyZ') input.use = 'antidote';
     else if (e.code === 'KeyT') input.use = 'tonic';
+    else if (e.code === 'KeyH') input.use = 'kingsalve';
+    else if (e.code === 'KeyU') input.use = 'ashdraught';
+    else if (e.code === 'KeyJ') input.use = 'incense';
     else if (e.code === 'Escape' && onPause) onPause();
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
   });

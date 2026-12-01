@@ -365,6 +365,60 @@ export class Renderer {
       if (t < 0.12) { ctx.fillStyle = 'rgba(255,150,80,0.10)'; ctx.fillRect(0, 0, W, H); }
       else if (t > 0.88) { ctx.fillStyle = 'rgba(255,110,50,0.12)'; ctx.fillRect(0, 0, W, H); }
     }
+
+    // The Embermoth rides above the sheet and the weather: it is a
+    // light itself, small and warm, and its glow is the point of it.
+    this.mothFigure(state);
+  }
+
+  // The Embermoth: the one friendly creature. It hovers at the
+  // castaway's shoulder on a slow orbit read from state.time alone —
+  // the same frozen state always puts it in the same place — and
+  // when the sim says it flares (a charge is coming), its halo
+  // swells and its wings beat double-time. Its label rides with it:
+  // the dossier names the system where the system appears.
+  mothFigure(state) {
+    if (!state.moth) return;
+    const p = state.player;
+    const t = state.time;
+    const flare = state.moth.flareT > 0 ? Math.min(1, state.moth.flareT) : 0;
+    const a = t * 0.7;
+    const mx = p.x + Math.cos(a) * 1.9;
+    const mz = p.z + Math.sin(a) * 1.9;
+    const alt = 118 + Math.sin(t * 2.3) * 7;
+    this.place(mx, mz, (ctx) => {
+      const R = 15 + flare * 17;
+      const g = ctx.createRadialGradient(0, 0, 1, 0, 0, R);
+      g.addColorStop(0, `rgba(255,205,105,${0.45 + flare * 0.35})`);
+      g.addColorStop(1, 'rgba(255,160,60,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill();
+      const flap = Math.sin(t * (flare > 0 ? 34 : 20)) * 0.45;
+      ctx.fillStyle = 'rgba(255,214,140,0.9)';
+      for (const sg of [-1, 1]) {
+        ctx.save();
+        ctx.translate(sg * 2.5, -1);
+        ctx.rotate(sg * (0.5 + flap));
+        ctx.beginPath(); ctx.ellipse(sg * 5.5, 0, 6.5, 3.1, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+      ctx.fillStyle = 'rgb(120,72,28)';
+      ctx.beginPath(); ctx.ellipse(0, 0, 3.1, 5.2, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = flare > 0 ? 'rgb(255,246,214)' : 'rgb(255,205,105)';
+      ctx.beginPath(); ctx.arc(0, -4.6, 2.1, 0, Math.PI * 2); ctx.fill();
+      // The label pill: navy field, the creature cyan for its rim,
+      // cream words — the panel grammar, at canvas scale.
+      const label = 'EMBERMOTH — WARNS BEFORE A CHARGE';
+      ctx.font = '900 10.5px system-ui, sans-serif';
+      const w = ctx.measureText(label).width + 18;
+      ctx.fillStyle = 'rgba(5,8,20,0.92)';
+      ctx.beginPath(); ctx.roundRect(-w / 2, -34, w, 17, 4); ctx.fill();
+      ctx.strokeStyle = 'rgba(127,231,255,0.85)'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.roundRect(-w / 2, -34, w, 17, 4); ctx.stroke();
+      ctx.fillStyle = 'rgb(255,238,194)';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(label, 0, -25.2);
+    }, { alt, tilt: false });
   }
 
   // Sky, stars, moon and the far hills, all behind the planet. The sky
@@ -1177,9 +1231,24 @@ export class Renderer {
         }
       }
     }
-    // Lantern posts: little held-back pools of light on poles.
+    // Lantern posts: little held-back pools of light on poles. A post
+    // with a radius of its own is a way lantern — taller, broader in
+    // the cage, capped in gold: the road light, not the camp light.
     for (const post of state.posts || []) {
       add(post.x, post.z, () => this.placeStruct(post.x, post.z, (ctx) => {
+        if (post.r) {
+          ctx.fillStyle = rgb([0.36, 0.25, 0.14]);
+          ctx.fillRect(-2.2, -47, 4.4, 47);
+          ctx.fillStyle = rgb([0.25, 0.22, 0.18]);
+          ctx.fillRect(-6.4, -58, 12.8, 12.5); this.out(ctx);
+          ctx.fillStyle = 'rgb(255,205,95)';
+          ctx.fillRect(-4.2, -55.8, 8.4, 8.4);
+          ctx.fillStyle = 'rgb(240,196,60)';
+          ctx.beginPath();
+          ctx.moveTo(-7.6, -58); ctx.lineTo(7.6, -58); ctx.lineTo(0, -64);
+          ctx.closePath(); ctx.fill(); this.out(ctx);
+          return;
+        }
         ctx.fillStyle = rgb([0.36, 0.25, 0.14]);
         ctx.fillRect(-1.8, -33, 3.6, 33);
         ctx.fillStyle = rgb([0.25, 0.22, 0.18]);
@@ -1356,6 +1425,55 @@ export class Renderer {
         ctx.lineWidth = 1.6;
         ctx.beginPath(); ctx.moveTo(-11, -5.5); ctx.lineTo(11, -5.5); ctx.stroke();
       });
+    } else if (s.id === 'stormrod') {
+      this.placeStruct(s.x, s.z, (ctx) => {
+        ctx.fillStyle = rgb(stone);
+        ctx.fillRect(-9, -4, 18, 4); this.out(ctx);
+        ctx.fillStyle = rgb([0.30, 0.30, 0.34]);
+        ctx.fillRect(-1.4, -56, 2.8, 53);
+        ctx.fillRect(-7, -44, 14, 2.4);
+        ctx.fillStyle = 'rgb(240,196,60)';
+        ctx.beginPath(); ctx.arc(0, -58.5, 3.4, 0, Math.PI * 2); ctx.fill(); this.out(ctx);
+      });
+    } else if (s.id === 'shroomlog') {
+      this.placeStruct(s.x, s.z, (ctx) => {
+        ctx.fillStyle = rgb(woodDark);
+        ctx.beginPath(); ctx.ellipse(0, -5, 19, 5.5, 0, 0, Math.PI * 2); ctx.fill(); this.out(ctx);
+        ctx.fillStyle = rgb([0.55, 0.80, 0.72]);
+        for (const [gx, gr] of [[-9, 3.4], [0, 4.2], [9, 3.4]]) {
+          ctx.beginPath(); ctx.arc(gx, -10.5, gr, Math.PI, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = 'rgba(160,255,220,0.55)';
+          ctx.beginPath(); ctx.arc(gx, -10.5, gr * 0.45, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = rgb([0.55, 0.80, 0.72]);
+        }
+      });
+    } else if (s.id === 'vat') {
+      this.placeStruct(s.x, s.z, (ctx) => {
+        ctx.fillStyle = rgb(stone);
+        ctx.fillRect(-15, -21, 30, 21); this.out(ctx);
+        ctx.fillStyle = rgb(shade(stone, 1.18));
+        ctx.beginPath(); ctx.ellipse(0, -21, 15, 4.2, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgb(255,110,30)';
+        ctx.beginPath(); ctx.ellipse(0, -21, 10.5, 2.8, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgb(255,196,80)';
+        ctx.beginPath(); ctx.ellipse(-3, -21.4, 3.6, 1.1, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = rgb(woodDark);
+        ctx.fillRect(13, -30, 3.2, 10);
+      });
+    } else if (s.id === 'shrine') {
+      this.placeStruct(s.x, s.z, (ctx) => {
+        ctx.fillStyle = rgb(stone);
+        ctx.fillRect(-14, -30, 5.5, 30); this.out(ctx);
+        ctx.fillRect(8.5, -30, 5.5, 30); this.out(ctx);
+        ctx.fillRect(-16, -36, 32, 6); this.out(ctx);
+        // The moth rune between the stones: a gold ring and wings.
+        ctx.strokeStyle = 'rgb(240,196,60)'; ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.arc(0, -19, 3.2, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(-3, -20); ctx.quadraticCurveTo(-9, -24, -10.5, -19); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(3, -20); ctx.quadraticCurveTo(9, -24, 10.5, -19); ctx.stroke();
+        ctx.fillStyle = 'rgb(240,196,60)';
+        ctx.beginPath(); ctx.arc(0, -19, 1.3, 0, Math.PI * 2); ctx.fill();
+      });
     } else {
       this.placeStruct(s.x, s.z, (ctx) => {
         ctx.fillStyle = rgb(wood);
@@ -1388,7 +1506,7 @@ export class Renderer {
         wolf: '255,176,58', boar: '255,80,48', hound: '255,120,71',
         lynx: '255,210,58', stalker: '255,144,64', crab: '255,106,58',
         scorpion: '255,176,58', viper: '255,64,64', toad: '255,202,90',
-        leech: '255,90,122',
+        leech: '255,90,122', wraith: '190,240,255',
       }[c.type] || '255,176,58';
       const charging = c.state === 'charge';
       ctx.fillStyle = `rgba(${eyeCol},${charging ? 0.36 : 0.24})`;
@@ -1418,7 +1536,7 @@ export class Renderer {
       // light, and at the grazing scale it reads as a dark smudge at
       // the frame's edge. Grazing and fleeing boars keep ×1.85, so no
       // other frame's composition moves.
-    }, { flip, scale: c.type === 'boar' ? (c.state === 'charge' ? 2.95 : 1.85) : 1.4 });
+    }, { flip, scale: c.type === 'boar' ? (c.state === 'charge' ? 2.95 : 1.85) : c.type === 'wraith' ? 1.7 : 1.4 });
   }
 
   // A charging creature redrawn on a scratch canvas and flooded
@@ -1678,6 +1796,25 @@ export class Renderer {
         ctx.closePath(); ctx.fill();
       }
       eye(1.8, -11.5, '#ff5030', 1.3);
+    } else if (c.type === 'wraith') {
+      // A tall shape of ash: no legs — it hangs above the rim on a
+      // slow hover, its robe torn into points, its face a pale mask
+      // with two cold eyes. It drifts; it does not stride.
+      const col = [0.78, 0.76, 0.72];
+      const hover = Math.sin(state.time * 2.2 + c.x * 1.7) * 1.6;
+      ctx.fillStyle = rgb(shade(col, 0.55));
+      ctx.beginPath();
+      ctx.moveTo(-9, -34 + hover);
+      ctx.lineTo(9, -34 + hover);
+      ctx.lineTo(12, -6 + hover);
+      ctx.lineTo(6, -11 + hover); ctx.lineTo(2, -4 + hover);
+      ctx.lineTo(-3, -10 + hover); ctx.lineTo(-7, -5 + hover); ctx.lineTo(-11, -9 + hover);
+      ctx.closePath(); ctx.fill(); this.out(ctx);
+      ctx.fillStyle = rgb(shade(col, 0.8)); // the trailing sleeves
+      ctx.beginPath(); ctx.moveTo(-8, -30 + hover); ctx.lineTo(-15, -16 + hover); ctx.lineTo(-10, -15 + hover); ctx.lineTo(-5, -26 + hover); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(8, -30 + hover); ctx.lineTo(16, -18 + hover); ctx.lineTo(11, -16 + hover); ctx.lineTo(5, -26 + hover); ctx.closePath(); ctx.fill();
+      ell(0, -40 + hover, 7.5, 8.5, shade(col, 1.12)); // the pale mask
+      eye(-2.6, -41 + hover, '#bff0ff', 1.5); eye(2.6, -41 + hover, '#bff0ff', 1.5);
     } else {
       // hawk: wings spread in a shallow V, circling above the rim.
       // Diving, the beat goes fast and deep and the wings tuck lower.

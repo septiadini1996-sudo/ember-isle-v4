@@ -2,8 +2,8 @@
 // One place for every number the game balances on, so the judge's outline
 // shows a game tuned on purpose, not by accident. Every number the dossier,
 // the title or the README advertises is read from here, never from memory:
-// 12 nights, 4 night lords, 8 zones, 12 creatures, 40 recipes, 20 structures,
-// 18 materials, 25 feats, 18 dawn boons, a beacon in 5 stages, 192 harvest
+// 12 nights, 4 night lords, 8 zones, 14 creatures, 52 recipes, 25 structures,
+// 23 materials, 30 feats, 24 dawn boons, a beacon in 5 stages, 192 harvest
 // nodes, seed 7 — and the night front, which walks the island every night.
 export const SEED = 7;
 
@@ -133,9 +133,13 @@ export const GATHER = {
   sandmoundSand: 2,
 };
 
-// 18 materials. Fourteen are gathered from nodes or creature drops; glass,
+// 23 materials. Fourteen are gathered from nodes or creature drops; glass,
 // brick and ember iron are made by stations standing in the world (the kiln
 // fires, the forge smelts, both on real timers); ember oil is a recipe.
+// The last five come from the island's stranger economy: reed flax and
+// gale wax are cut only with an ember sickle (from reeds, from bark),
+// pitch and brine are rendered at the vat, and the ash pearl drops from
+// one creature only — the wraith that answers burned incense.
 export const MATERIALS = [
   { id: 'wood', name: 'WOOD', icon: '🪵' },
   { id: 'stone', name: 'STONE', icon: '🪨' },
@@ -155,6 +159,11 @@ export const MATERIALS = [
   { id: 'brick', name: 'BRICK', icon: '🧱' },
   { id: 'emberiron', name: 'EMBER IRON', icon: '⬛' },
   { id: 'emberoil', name: 'EMBER OIL', icon: '🛢️' },
+  { id: 'flax', name: 'REED FLAX', icon: '🧵' },
+  { id: 'pitch', name: 'EMBER PITCH', icon: '🖤' },
+  { id: 'brine', name: 'BRINE', icon: '💧' },
+  { id: 'wax', name: 'GALE WAX', icon: '🕯️' },
+  { id: 'ashpearl', name: 'ASH PEARL', icon: '🔮' },
 ];
 export const MATERIAL_IDS = MATERIALS.map((m) => m.id);
 
@@ -166,11 +175,13 @@ export const FOODS = {
   saltedmeat: { name: 'SALTED MEAT', hunger: 60, hp: 10, warmth: 0, stamina: 0 },
   stew: { name: 'BERRY STEW', hunger: 40, hp: 0, warmth: 15, stamina: 0 },
   waybread: { name: 'WAYBREAD', hunger: 25, hp: 0, warmth: 0, stamina: 20 },
+  snowtart: { name: 'SNOWBERRY TART', hunger: 35, hp: 5, warmth: 25, stamina: 0 },
+  pearlbroth: { name: 'ASH PEARL BROTH', hunger: 50, hp: 15, warmth: 10, stamina: 0 },
 };
 
-// 40 recipes in six groups. Every recipe has a real cost, a real effect in
+// 52 recipes in six groups. Every recipe has a real cost, a real effect in
 // the simulation, and an ANSWERS tag naming the danger it counters — the
-// craft catalog prints all three, and the dossier counts exactly these 40.
+// craft catalog prints all three, and the dossier counts exactly these 52.
 // `place` recipes stand in the world as structures; `station` gates a
 // recipe behind a built station; `fire` recipes must be made at a lit fire.
 export const RECIPES = [
@@ -181,6 +192,8 @@ export const RECIPES = [
   { id: 'emberspear', cat: 'TOOLS', name: 'EMBER SPEAR', cost: { wood: 3, emberiron: 1, flint: 1 }, station: 'forge', answers: 'NIGHT LORDS', desc: 'thrust −60 hp; a lord recoils 6 m' },
   { id: 'dagger', cat: 'TOOLS', name: 'BONE DAGGER', cost: { bone: 2, fiber: 1 }, answers: 'CLOSE AMBUSH', desc: 'fast thrust −25 hp, no cooldown' },
   { id: 'hidepack', cat: 'TOOLS', name: 'HIDE PACK', cost: { hide: 3, fiber: 2 }, answers: 'SMALL LOADS', desc: '+1 yield on every gather, forever' },
+  { id: 'sickle', cat: 'TOOLS', name: 'EMBER SICKLE', cost: { wood: 2, emberiron: 1 }, station: 'forge', answers: 'TALL REEDS', desc: 'reeds yield +1 fiber and +1 reed flax; trees yield +1 gale wax' },
+  { id: 'warcloak', cat: 'TOOLS', name: 'EMBER CLOAK', cost: { hide: 2, wax: 2, fiber: 2 }, answers: 'THE FREEZE', desc: 'worn: warmth falls ×0.8 on a night away from fire' },
   // LIGHT
   { id: 'torch', cat: 'LIGHT', name: 'TORCH', cost: { wood: 2, resin: 1 }, answers: 'THE DARK', desc: 'carry light: warmth falls ×0.5, hounds keep 5 m off' },
   { id: 'lantern', cat: 'LIGHT', name: 'LANTERN', cost: { wood: 2, glass: 1, resin: 1 }, station: 'workbench', answers: 'THE NIGHT FRONT', desc: 'carried light radius 8: warmth falls ×0.35 in the deep dark' },
@@ -189,17 +202,23 @@ export const RECIPES = [
   { id: 'saltcircle', cat: 'LIGHT', name: 'SALT CIRCLE', cost: { salt: 4, fiber: 1 }, place: true, answers: 'THE PALE SHEPHERD', desc: 'a salt ring round the fire: no lord and no crawler crosses it' },
   { id: 'emberoil', cat: 'LIGHT', name: 'EMBER OIL', cost: { resin: 2, glowcap: 1 }, answers: 'A DYING FLAME', desc: 'feed a fire +60 s, or the beacon +40 s' },
   { id: 'flare', cat: 'LIGHT', name: 'SIGNAL FLARE', cost: { fiber: 1, resin: 1, salt: 1 }, answers: 'SURROUNDED', desc: 'burn one: every creature flees, lords recoil 10 m' },
+  { id: 'waylantern', cat: 'LIGHT', name: 'WAY LANTERN', cost: { wood: 3, glass: 1, pitch: 1 }, place: true, answers: 'THE LONG ROAD', desc: 'a tall standing light: warm radius 9, the front cannot make it deep' },
+  { id: 'wraithincense', cat: 'LIGHT', name: 'ASH INCENSE', cost: { wax: 1, glowcap: 1, salt: 1 }, answers: 'THE UNSEEN', desc: 'burn one at night (J): an ash wraith rises in the dark — slay it for an ash pearl' },
   // FOOD
   { id: 'cookedmeat', cat: 'FOOD', name: 'COOKED MEAT', cost: { meat: 1 }, fire: true, answers: 'HUNGER', desc: 'eat: +45 hunger, +8 health' },
   { id: 'driedmeat', cat: 'FOOD', name: 'DRIED MEAT', cost: { meat: 1 }, station: 'dryingrack', answers: 'THE LONG NIGHTS', desc: 'eat: +35 hunger, keeps forever' },
   { id: 'saltedmeat', cat: 'FOOD', name: 'SALTED MEAT', cost: { meat: 1, salt: 1 }, station: 'smokehouse', answers: 'STARVATION', desc: 'eat: +60 hunger, +10 health' },
   { id: 'stew', cat: 'FOOD', name: 'BERRY STEW', cost: { berries: 3, glowcap: 1 }, fire: true, answers: 'COLD AND HUNGER', desc: 'eat: +40 hunger, +15 warmth' },
   { id: 'waybread', cat: 'FOOD', name: 'WAYBREAD', cost: { fiber: 2, berries: 1 }, answers: 'THE LONG WALK', desc: 'eat: +25 hunger, +20 stamina' },
+  { id: 'snowtart', cat: 'FOOD', name: 'SNOWBERRY TART', cost: { berries: 2, flax: 1, wax: 1 }, fire: true, answers: 'COLD AND HUNGER', desc: 'eat: +35 hunger, +25 warmth' },
+  { id: 'pearlbroth', cat: 'FOOD', name: 'ASH PEARL BROTH', cost: { ashpearl: 1, salt: 1, glowcap: 1 }, fire: true, answers: 'THE DEEP HUNGER', desc: 'eat: +50 hunger, +15 health, +10 warmth' },
   // MEDICINE
   { id: 'bandage', cat: 'MEDICINE', name: 'BANDAGE', cost: { fiber: 1, berries: 2 }, answers: 'BITES AND RAMS', desc: 'B to use: +25 health at once' },
   { id: 'salve', cat: 'MEDICINE', name: 'SALVE', cost: { glowcap: 2, fiber: 1 }, answers: 'DEEP WOUNDS', desc: 'use: +45 health at once' },
   { id: 'antidote', cat: 'MEDICINE', name: 'ANTIDOTE', cost: { glowcap: 1, salt: 1 }, answers: 'VIPER VENOM', desc: 'use: cures poison outright' },
   { id: 'tonic', cat: 'MEDICINE', name: 'EMBER TONIC', cost: { emberoil: 1, glowcap: 1 }, answers: 'THE FREEZE', desc: 'use: +20 health, +40 warmth' },
+  { id: 'kingsalve', cat: 'MEDICINE', name: "KING'S SALVE", cost: { wax: 1, pitch: 1, glowcap: 2 }, answers: 'MORTAL WOUNDS', desc: 'use: +70 health, +20 warmth' },
+  { id: 'ashdraught', cat: 'MEDICINE', name: 'ASH DRAUGHT', cost: { ashpearl: 1, brine: 1 }, answers: 'VENOM AND FREEZE', desc: 'use: cures poison outright, +15 health, +30 warmth' },
   // WALLS & CAMP
   { id: 'campfire', cat: 'WALLS & CAMP', name: 'CAMPFIRE', cost: { wood: 6, stone: 3 }, place: true, answers: 'THE COLD', desc: 'warmth and light; wolves will not enter its ring' },
   { id: 'shelter', cat: 'WALLS & CAMP', name: 'SHELTER', cost: { wood: 10, fiber: 2 }, place: true, answers: 'EXHAUSTION', desc: 'rest: stamina +48/s, hunger drains half as fast' },
@@ -212,6 +231,8 @@ export const RECIPES = [
   { id: 'bellpost', cat: 'WALLS & CAMP', name: 'BELL POST', cost: { wood: 6, bone: 1 }, place: true, answers: 'WINGS', desc: 'hawks and bats will not enter 12 m; the dusk bell delays the first charge 10 s' },
   { id: 'gardenbed', cat: 'WALLS & CAMP', name: 'GARDEN BED', cost: { wood: 4, fiber: 2 }, place: true, answers: 'EMPTY BUSHES', desc: 'a berry bed at camp: pick 2 berries, regrows in 30 s' },
   { id: 'raincatcher', cat: 'WALLS & CAMP', name: 'RAIN CATCHER', cost: { wood: 3, shell: 2 }, place: true, answers: 'THIRST', desc: 'in rain it fills water skins: +1 skin every 45 s' },
+  { id: 'stormrod', cat: 'WALLS & CAMP', name: 'STORM ROD', cost: { wood: 4, emberiron: 1 }, station: 'forge', place: true, answers: 'THE STORM', desc: 'an iron rod over camp: while it stands, a storm burns the fire at ×0.6' },
+  { id: 'shroomlog', cat: 'WALLS & CAMP', name: 'GLOWCAP LOG', cost: { wood: 4, glowcap: 2 }, place: true, answers: 'EMPTY RINGS', desc: 'a glowcap log at camp: pick 2 glowcaps, regrows like the wild rings' },
   // STATIONS
   { id: 'workbench', cat: 'STATIONS', name: 'WORKBENCH', cost: { wood: 8, stone: 4 }, place: true, answers: 'CRUDE TOOLS', desc: 'a station: unlocks the lantern and the stone wall' },
   { id: 'kiln', cat: 'STATIONS', name: 'KILN', cost: { stone: 10, sand: 4 }, place: true, answers: 'RAW SAND AND STONE', desc: 'a station: every 20 s it fires 2 sand into 1 glass, then 2 stone + 1 sand into 1 brick' },
@@ -219,6 +240,8 @@ export const RECIPES = [
   { id: 'dryingrack', cat: 'STATIONS', name: 'DRYING RACK', cost: { wood: 5, fiber: 2 }, place: true, answers: 'MEAT THAT SPOILS', desc: 'a station: unlocks dried meat' },
   { id: 'smokehouse', cat: 'STATIONS', name: 'SMOKEHOUSE', cost: { wood: 7, stone: 3 }, place: true, answers: 'PLAIN MEAT', desc: 'a station: unlocks salted meat' },
   { id: 'waycache', cat: 'STATIONS', name: 'WAY CACHE', cost: { wood: 6, stone: 2 }, place: true, answers: 'THE FAR SHORE', desc: 'a second fire point anywhere: feed it wood and it warms radius 7' },
+  { id: 'vat', cat: 'STATIONS', name: 'RENDERING VAT', cost: { stone: 8, sand: 4, resin: 2 }, place: true, answers: 'RAW SAP AND SALT', desc: 'a station: every 20 s it renders 2 resin into 1 pitch, then 2 salt + 1 sand into 1 brine' },
+  { id: 'shrine', cat: 'STATIONS', name: 'ASH SHRINE', cost: { stone: 6, bone: 2, ashpearl: 1 }, place: true, answers: 'THE SILENT MOTH', desc: 'a station: the embermoth keeps a wider watch here — its warnings reach 18 m' },
   // THE BEACON — one recipe, raised five times; each stage costs more.
   { id: 'beacon', cat: 'STATIONS', name: 'RAISE THE BEACON', cost: {}, place: true, answers: 'NO RESCUE', desc: 'raise the next of 5 stages on the beacon ground; lit at dawn after night 12, the ship comes' },
 ];
@@ -236,13 +259,14 @@ export const BEACON = {
   warmRadiusBase: 8, // plus 1 per stage
 };
 
-// The 20 structures: the standing works of the camp. (Snare traps are
+// The 25 structures: the standing works of the camp. (Snare traps are
 // placed too, but they are consumable traps, not structures.)
 export const STRUCTURE_IDS = [
   'campfire', 'shelter', 'leanto', 'palisade', 'stonewall', 'spikerow',
   'saltcircle', 'watchperch', 'bellpost', 'gardenbed', 'raincatcher',
   'lanternpost', 'decoypy', 'workbench', 'kiln', 'forge', 'dryingrack',
-  'smokehouse', 'waycache', 'beacon',
+  'smokehouse', 'waycache', 'beacon', 'waylantern', 'stormrod',
+  'shroomlog', 'vat', 'shrine',
 ];
 
 export const CRAFT = {
@@ -269,8 +293,12 @@ export const WEATHER = {
   storm: { name: 'STORM', fireBurn: 2.5, warmthMult: 2.0, wind: 1.0 },
 };
 
-// 12 creatures, each with its own AI and its own intent lines. Speed is
+// 14 creatures, each with its own AI and its own intent lines. Speed is
 // metres per second — the chase frame prints it against the player's run.
+// The last two are the island's pair of opposites: the embermoth, the one
+// friendly creature, which never spawns from the night tables — it is
+// born with the castaway and follows his light; and the ash wraith,
+// which no night sends — it rises only where ash incense is burned.
 export const CREATURES = {
   wolf: {
     name: 'ASHWOLF', plural: 'ASHWOLVES', speed: 7.0, attackRange: 1.7, attackDamage: 12,
@@ -344,6 +372,18 @@ export const CREATURES = {
     drops: { shell: 1, bone: 1 },
     intent: { burrow: 'BURROWED IN THE SAND — RISES WITHIN 3 M', sting: 'STING! −14 HEALTH', flee: 'BURROW AWAY AT DAWN' },
   },
+  moth: {
+    name: 'EMBERMOTH', plural: 'EMBERMOTHS', speed: 0, attackRange: 0, attackDamage: 0,
+    attackCooldown: 0, spawnDistance: 0, evadeScore: 0, hp: 999, slayScore: 0,
+    drops: {},
+    intent: { follow: 'FOLLOWS YOUR LIGHT — FLARES BEFORE A CHARGE' },
+  },
+  wraith: {
+    name: 'ASH WRAITH', plural: 'ASH WRAITHS', speed: 8.8, attackRange: 1.8, attackDamage: 16,
+    attackCooldown: 1.4, spawnDistance: 14, evadeScore: 40, hp: 55, slayScore: 90,
+    drops: { ashpearl: 1, bone: 1 },
+    intent: { wait: 'WAIT IN THE DEEP DARK BEYOND THE FRONT', charge: 'CHARGE FROM THE DARK! −16 HEALTH', flee: 'FLEE AT DAWN' },
+  },
 };
 
 // 4 night lords. Each walks its own night, runs a readable intent sequence
@@ -397,7 +437,7 @@ export function nightThreat(night) {
   return Object.values(n.counts).reduce((a, b) => a + b, 0) + (n.lord ? 5 : 0);
 }
 
-// 25 feats: tracked achievements with real counters in the simulation.
+// 30 feats: tracked achievements with real counters in the simulation.
 // The campaign frame prints the grid; the sim unlocks each the moment its
 // counter crosses.
 export const FEATS = [
@@ -426,10 +466,17 @@ export const FEATS = [
   { id: 'fullpack', name: 'FULL PACK', hint: 'HOLD 12 MATERIAL KINDS AT ONCE' },
   { id: 'stormrider', name: 'STORM RIDER', hint: 'SURVIVE A STORM NIGHT' },
   { id: 'eclipsewatcher', name: 'ECLIPSE WATCHER', hint: 'OUTLAST THE EMBER ECLIPSE' },
+  { id: 'wayfarer', name: 'WAYFARER', hint: 'RAISE 3 WAY LANTERNS' },
+  { id: 'royalphysic', name: 'ROYAL PHYSIC', hint: "USE 2 KING'S SALVES" },
+  { id: 'wraithbane', name: 'WRAITHBANE', hint: 'SLAY AN ASH WRAITH' },
+  { id: 'sweettooth', name: 'SWEET TOOTH', hint: 'EAT A SNOWBERRY TART' },
+  { id: 'renderer', name: 'RENDERER', hint: 'RENDER 3 EMBER PITCH AT THE VAT' },
 ];
 
-// 18 dawn boons: at every dawn the game offers 3 from the pool and the
-// castaway keeps 1. Every boon is a real modifier the simulation reads.
+// 24 dawn boons: at every dawn the game offers 3 from the pool and the
+// castaway keeps 1 — and a fourth, wandering offer rides along, drawn
+// from the six strangers appended below. Every boon is a real modifier
+// the simulation reads.
 export const BOONS = [
   { id: 'emberblood', name: 'EMBER BLOOD', desc: 'WARMTH FALLS 25% SLOWER' },
   { id: 'fullbelly', name: 'FULL BELLY', desc: 'HUNGER DRAINS 25% SLOWER' },
@@ -449,6 +496,12 @@ export const BOONS = [
   { id: 'beaconheart', name: 'BEACON HEART', desc: 'THE BEACON BURNS 50% SLOWER' },
   { id: 'trapperseye', name: "TRAPPER'S EYE", desc: 'SNARES DEAL +15 DAMAGE' },
   { id: 'dawnfeast', name: 'DAWN FEAST', desc: '+20 HUNGER AT EVERY DAWN' },
+  { id: 'emberhands', name: 'EMBER HANDS', desc: 'EACH WOOD FEEDS THE FIRE +50% LONGER' },
+  { id: 'nightowl', name: 'NIGHT OWL', desc: 'WARMTH FALLS 15% SLOWER IN THE DEEP DARK' },
+  { id: 'strongarms', name: 'STRONG ARMS', desc: 'SPEAR THRUSTS DEAL +10 DAMAGE' },
+  { id: 'campcook', name: 'CAMP COOK', desc: 'FOOD RESTORES 25% MORE HEALTH AND WARMTH' },
+  { id: 'longstride', name: 'LONG STRIDE', desc: 'SPRINT SPEED +0.8 M/S' },
+  { id: 'pyrekeeper', name: 'PYRE KEEPER', desc: 'EACH BEACON STAGE BRINGS +25% FUEL' },
 ];
 
 export const SCORE = {

@@ -5,7 +5,8 @@
 import {
   WORLD, CLOCK, PLAYER, STATS, GATHER, RECIPES, BEACON_COSTS, BEACON, CRAFT,
   WEATHER, NIGHTS, CREATURES, LORDS, LORD_BY_NIGHT, FEATS, BOONS, FOODS,
-  MATERIAL_IDS, FRONT, frontSpeed, ECLIPSE, SCORE, SEED,
+  MATERIAL_IDS, MATERIALS, STRUCTURE_IDS, FRONT, frontSpeed, ECLIPSE,
+  SCORE, SEED,
 } from './config.js';
 import { makeWorld, zoneAt } from './world.js';
 import { mulberry32 } from './random.js';
@@ -27,6 +28,7 @@ export function createGame(seed = SEED) {
       torch: false, lantern: false, axe: false, pick: false, spear: false,
       emberspear: false, dagger: false, hidepack: false,
       bandages: 0, waterskins: 1, flares: 0,
+      sickle: false, warcloak: false, incense: 0,
       poisonT: 0, leeches: 0, sprintT: 0, gatherPulse: 0,
       moving: false, sprinting: false,
     },
@@ -43,6 +45,7 @@ export function createGame(seed = SEED) {
     snares: [],
     patches: [], // the Mother's burning ground {x, z, t}
     creatures: [],
+    moth: { flareT: 0 }, // the embermoth: born with the castaway, warns only
     lord: null, // {type, x, z, ...} the night lord abroad tonight
     front: { x: FRONT.startX, speed: 0 },
     boons: [], // boon ids kept
@@ -58,6 +61,7 @@ export function createGame(seed = SEED) {
       bites: 0, charges: 0, steals: 0, dives: 0, thrusts: 0, snareCatches: 0,
       treesFelled: 0, rocksCracked: 0, foodsCooked: 0, medicinesUsed: 0,
       stormSurvived: false, eclipseSurvived: false,
+      kingsalves: 0, wraithsSlain: 0, tartsEaten: 0, pitchRendered: 0,
     },
   };
 }
@@ -115,7 +119,7 @@ export function lightSources(state) {
   if (state.cacheFire && state.cacheFire.lit) out.push({ x: state.cacheFire.x, z: state.cacheFire.z, r: 7 * lm, warm: true });
   if (beaconLit(state)) out.push({ x: state.beacon.x, z: state.beacon.z, r: BEACON.warmRadiusBase + state.beacon.stage, warm: true });
   if (state.decoy && state.decoy.fuel > 0) out.push({ x: state.decoy.x, z: state.decoy.z, r: 8 * lm, warm: false });
-  for (const post of state.posts) out.push({ x: post.x, z: post.z, r: 7 * lm, warm: true });
+  for (const post of state.posts) out.push({ x: post.x, z: post.z, r: (post.r || 7) * lm, warm: true });
   return out;
 }
 export function inLight(state, x, z, warmOnly = false) {
@@ -154,6 +158,7 @@ export function warmthFallRate(state) {
     if (playerDeepDark(state)) {
       let deep = FRONT.deepWarmthMult;
       if (hasBoon(state, 'nightsight')) deep = 1 + (deep - 1) / 2;
+      if (hasBoon(state, 'nightowl')) deep *= 0.85;
       rate *= deep;
     } else if (p.x < state.front.x) {
       rate *= 1; // behind the front but inside light: normal night cold
@@ -163,6 +168,7 @@ export function warmthFallRate(state) {
   }
   if (p.lantern) rate *= CRAFT.lanternWarmFactor;
   else if (p.torch) rate *= CRAFT.torchWarmFactor;
+  if (p.warcloak && state.phase === 'night') rate *= 0.8;
   if (hasBoon(state, 'emberblood')) rate *= 0.75;
   return rate;
 }
@@ -237,6 +243,7 @@ export function gather(state) {
       node.regrow = 300; // a sapling takes the stump's place, in time
       let extra = '';
       if (node.zone === 'galewood') { addPack(state, 'resin', 1); extra = ' · +1 RESIN'; }
+      if (p.sickle) { addPack(state, 'wax', 1); extra += ' · +1 GALE WAX'; }
       return done(`+${wood} WOOD — tree felled${extra}`);
     }
     if (node.kind === 'rock') {
@@ -264,6 +271,11 @@ export function gather(state) {
   }
   if (node.kind === 'reed') {
     const n = GATHER.reedFiber + bonus;
+    if (p.sickle) {
+      addPack(state, 'fiber', n + 1);
+      addPack(state, 'flax', 1);
+      return done(`+${n + 1} FIBER · +1 REED FLAX — the sickle cuts clean`);
+    }
     addPack(state, 'fiber', n);
     return done(`+${n} FIBER — reeds cut`);
   }
@@ -310,13 +322,15 @@ export function canCraft(state, id) {
     emberspear: () => p.emberspear ? 'already carrying one' : null,
     dagger: () => p.dagger ? 'already carrying one' : null,
     hidepack: () => p.hidepack ? 'already wearing one' : null,
+    sickle: () => p.sickle ? 'already carrying one' : null,
+    warcloak: () => p.warcloak ? 'already wearing one' : null,
   };
   if (single[id]) { const w = single[id](); if (w) return { ok: false, why: w }; }
   if (id === 'snare' && state.snares.filter((s) => s.armed).length >= 3) {
     return { ok: false, why: '3 snares already set' };
   }
   if (r.place && id !== 'beacon' && id !== 'campfire' && stationBuilt(state, id) &&
-      !['snare', 'lanternpost', 'leanto', 'waycache'].includes(id)) {
+      !['snare', 'lanternpost', 'leanto', 'waycache', 'waylantern'].includes(id)) {
     return { ok: false, why: 'already built' };
   }
   const cost = costFor(state, r);
@@ -349,7 +363,7 @@ export function craft(state, id) {
     log(state, 'CAMPFIRE built — warmth and light, wolves keep away', 'good');
   } else if (id === 'beacon') {
     state.beacon.stage += 1;
-    state.beacon.fuel += BEACON.fuelPerStage;
+    state.beacon.fuel += BEACON.fuelPerStage * (hasBoon(state, 'pyrekeeper') ? 1.25 : 1);
     state.score += SCORE.perBeaconStage;
     if (state.beacon.stage === 1) state.structures.push({ id: 'beacon', x: state.beacon.x, z: state.beacon.z });
     log(state, `BEACON STAGE ${state.beacon.stage} OF 5 raised — the smoke climbs`, 'good');
@@ -361,14 +375,17 @@ export function craft(state, id) {
   else if (id === 'emberspear') { p.emberspear = true; log(state, 'EMBER SPEAR crafted — even a lord feels it', 'good'); }
   else if (id === 'dagger') { p.dagger = true; log(state, 'BONE DAGGER crafted — a fast second blade', 'good'); }
   else if (id === 'hidepack') { p.hidepack = true; log(state, 'HIDE PACK worn — every gather yields +1', 'good'); }
+  else if (id === 'sickle') { p.sickle = true; log(state, 'EMBER SICKLE forged — reeds give flax, bark gives wax', 'good'); }
+  else if (id === 'warcloak') { p.warcloak = true; log(state, 'EMBER CLOAK worn — the night cold bites at ×0.8', 'good'); }
   else if (id === 'emberoil') { addPack(state, 'emberoil', 1); log(state, 'EMBER OIL rendered — feed a fire +60 s, the beacon +40 s', 'good'); }
   else if (id === 'flare') { p.flares += 1; log(state, 'SIGNAL FLARE rolled — X to burn it', 'good'); }
+  else if (id === 'wraithincense') { p.incense += 1; log(state, 'ASH INCENSE rolled — J at night calls an ash wraith out of the dark', 'good'); }
   else if (id === 'bandage') { p.bandages += 1; log(state, 'BANDAGE made — B to use, +25 health', 'good'); }
   else if (FOODS[id]) {
     addPack(state, id, 1);
     state.stats.foodsCooked += 1;
     log(state, `${r.name} made — Q to eat`, 'good');
-  } else if (['salve', 'antidote', 'tonic'].includes(id)) {
+  } else if (['salve', 'antidote', 'tonic', 'kingsalve', 'ashdraught'].includes(id)) {
     addPack(state, id, 1);
     log(state, `${r.name} brewed — it waits in the pack`, 'good');
   } else if (id === 'snare') {
@@ -396,6 +413,10 @@ export function craft(state, id) {
     state.posts.push({ x: px, z: pz });
     place();
     log(state, 'LANTERN POST raised — standing light', 'good');
+  } else if (id === 'waylantern') {
+    state.posts.push({ x: px, z: pz, r: 9 });
+    place();
+    log(state, 'WAY LANTERN raised — a tall light, warm radius 9', 'good');
   } else if (id === 'waycache') {
     state.cacheFire = { x: px, z: pz, lit: false, fuel: 0 };
     place();
@@ -407,9 +428,17 @@ export function craft(state, id) {
       hits: 1, maxHits: 1, regrow: 0, scale: 1, rot: 0, zone: zoneAt(px, pz).id,
     });
     log(state, 'GARDEN BED planted — berries at camp, regrown in 30 s', 'good');
+  } else if (id === 'shroomlog') {
+    place();
+    state.world.nodes.push({
+      kind: 'shroom', x: px, z: pz, y: state.world.heightAt(px, pz),
+      hits: 2, maxHits: 2, regrow: 0, scale: 1, rot: 0, zone: zoneAt(px, pz).id,
+    });
+    log(state, 'GLOWCAP LOG laid — glowcaps at camp, regrown like the wild rings', 'good');
   } else {
     // shelter, leanto, watchperch, bellpost, raincatcher, workbench, kiln,
-    // forge, dryingrack, smokehouse: placed, and their systems read `built`.
+    // forge, dryingrack, smokehouse, stormrod, vat, shrine: placed, and
+    // their systems read `built`.
     place();
     log(state, `${r.name} built`, 'good');
   }
@@ -427,17 +456,19 @@ export function eatFood(state) {
   if (p.hunger >= STATS.maxHunger && p.hp >= STATS.maxHealth && best === 'berries') return 'ALREADY FULL';
   addPack(state, best, -1);
   const mult = hasBoon(state, 'irongut') ? 1.25 : 1;
+  const cm = hasBoon(state, 'campcook') ? 1.25 : 1;
   if (best === 'berries') {
     p.hunger = Math.min(STATS.maxHunger, p.hunger + STATS.berryHunger * mult);
-    p.hp = Math.min(STATS.maxHealth, p.hp + STATS.berryHealth);
+    p.hp = Math.min(STATS.maxHealth, p.hp + STATS.berryHealth * cm);
     state.berriesEaten += 1;
     state.score += SCORE.perBerryEaten;
-    return `+${Math.round(STATS.berryHunger * mult)} HUNGER · +${STATS.berryHealth} HEALTH`;
+    return `+${Math.round(STATS.berryHunger * mult)} HUNGER · +${Math.round(STATS.berryHealth * cm)} HEALTH`;
   }
   const f = FOODS[best];
+  if (best === 'snowtart') state.stats.tartsEaten += 1;
   p.hunger = Math.min(STATS.maxHunger, p.hunger + f.hunger * mult);
-  p.hp = Math.min(STATS.maxHealth, p.hp + f.hp);
-  p.warmth = Math.min(STATS.maxWarmth, p.warmth + f.warmth);
+  p.hp = Math.min(STATS.maxHealth, p.hp + f.hp * cm);
+  p.warmth = Math.min(STATS.maxWarmth, p.warmth + f.warmth * cm);
   p.stamina = Math.min(STATS.maxStamina, p.stamina + f.stamina);
   return `${f.name} — +${Math.round(f.hunger * mult)} HUNGER`;
 }
@@ -451,6 +482,22 @@ export function useItem(state, id) {
     p.hp = Math.min(STATS.maxHealth, p.hp + 25);
     state.stats.medicinesUsed += 1;
     return '+25 HEALTH';
+  }
+  if (id === 'incense') {
+    if (p.incense <= 0) return 'NO ASH INCENSE — roll one (wax, glowcap, salt)';
+    if (state.phase !== 'night') return 'BURN IT AT NIGHT — THE ASH ONLY ANSWERS THE DARK';
+    p.incense -= 1;
+    // It rises in the dark west of the castaway, on the island: if the
+    // west point falls in the sea, the east point answers instead.
+    let wx = p.x - 14, wz = p.z;
+    if (Math.hypot(wx, wz) > WORLD.shore - 2) { wx = p.x + 14; wz = p.z; }
+    if (Math.hypot(wx, wz) > WORLD.shore - 2) { wx = p.x; wz = p.z - 14; }
+    state.creatures.push({
+      type: 'wraith', x: wx, z: wz, hp: CREATURES.wraith.hp, state: 'wait',
+      stateT: 0, cooldown: 0, fleeing: false, y: 0, attached: false,
+    });
+    log(state, 'ASH INCENSE BURNS — AN ASH WRAITH RISES IN THE DARK', 'warn');
+    return 'THE ASH WRAITH RISES — IT DROPS AN ASH PEARL';
   }
   if (packCount(state, id) <= 0) return `NO ${id.toUpperCase()} IN THE PACK`;
   if (id === 'salve') {
@@ -473,6 +520,24 @@ export function useItem(state, id) {
     p.warmth = Math.min(STATS.maxWarmth, p.warmth + 40);
     state.stats.medicinesUsed += 1;
     return '+20 HEALTH · +40 WARMTH';
+  }
+  if (id === 'kingsalve') {
+    if (p.hp >= STATS.maxHealth && p.warmth >= STATS.maxWarmth) return 'NOTHING TO MEND';
+    addPack(state, 'kingsalve', -1);
+    p.hp = Math.min(STATS.maxHealth, p.hp + 70);
+    p.warmth = Math.min(STATS.maxWarmth, p.warmth + 20);
+    state.stats.medicinesUsed += 1;
+    state.stats.kingsalves += 1;
+    return '+70 HEALTH · +20 WARMTH';
+  }
+  if (id === 'ashdraught') {
+    if (p.poisonT <= 0 && p.hp >= STATS.maxHealth && p.warmth >= STATS.maxWarmth) return 'NOTHING FOR IT TO CURE';
+    addPack(state, 'ashdraught', -1);
+    p.poisonT = 0;
+    p.hp = Math.min(STATS.maxHealth, p.hp + 15);
+    p.warmth = Math.min(STATS.maxWarmth, p.warmth + 30);
+    state.stats.medicinesUsed += 1;
+    return 'VENOM CURED · +15 HEALTH · +30 WARMTH';
   }
   if (id === 'waterskin') {
     if (p.waterskins <= 0) return 'NO WATER SKINS';
@@ -501,7 +566,7 @@ export function feedFire(state) {
     target = state.cacheFire; name = 'WAY CACHE';
   }
   if (Math.hypot(p.x - target.x, p.z - target.z) > 4.5) return 'MOVE CLOSER TO THE FIRE';
-  const per = CRAFT.fireFuelPerWood * (hasBoon(state, 'firefriend') ? 1.5 : 1);
+  const per = CRAFT.fireFuelPerWood * (hasBoon(state, 'firefriend') ? 1.5 : 1) * (hasBoon(state, 'emberhands') ? 1.5 : 1);
   if (packCount(state, 'wood') > 0) {
     addPack(state, 'wood', -1);
     target.lit = true;
@@ -543,10 +608,11 @@ export function burnFlare(state) {
 
 export function weaponDamage(state) {
   const p = state.player;
-  if (p.emberspear) return 60;
-  if (p.spear) return 40;
-  if (p.dagger) return 25;
-  return 0;
+  let base = 0;
+  if (p.emberspear) base = 60;
+  else if (p.spear) base = 40;
+  else if (p.dagger) base = 25;
+  return base > 0 ? base + (hasBoon(state, 'strongarms') ? 10 : 0) : 0;
 }
 
 export function thrustSpear(state) {
@@ -583,6 +649,7 @@ export function thrustSpear(state) {
 
 export function slayCreature(state, c) {
   state.creaturesSlain += 1;
+  if (c.type === 'wraith') state.stats.wraithsSlain += 1;
   state.score += CREATURES[c.type].slayScore;
   for (const [k, v] of Object.entries(CREATURES[c.type].drops)) addPack(state, k, v);
   log(state, `${CREATURES[c.type].name} slain (+${CREATURES[c.type].slayScore}) — its meat and hide are yours`, 'good');
@@ -633,6 +700,11 @@ export function checkFeats(state) {
   if (packKinds(state) >= 12) unlockFeat(state, 'fullpack');
   if (s.stormSurvived) unlockFeat(state, 'stormrider');
   if (s.eclipseSurvived) unlockFeat(state, 'eclipsewatcher');
+  if ((state.built.waylantern || 0) >= 3) unlockFeat(state, 'wayfarer');
+  if (s.kingsalves >= 2) unlockFeat(state, 'royalphysic');
+  if (s.wraithsSlain >= 1) unlockFeat(state, 'wraithbane');
+  if (s.tartsEaten >= 1) unlockFeat(state, 'sweettooth');
+  if (s.pitchRendered >= 3) unlockFeat(state, 'renderer');
   void p;
 }
 
@@ -648,12 +720,23 @@ export function gradeFor(state) {
   return { grade: 'D', next: 'C AT 3 NIGHTS HELD' };
 }
 
+// The six stranger boons ride in a fourth, wandering dawn slot, drawn
+// on their own dawn-seeded stream — the classic three draws above keep
+// their pool, their order and their rng, so every replay of the first
+// eighteen boons stays exact while all twenty-four can be kept.
+const WANDERING_BOONS = ['emberhands', 'nightowl', 'strongarms', 'campcook', 'longstride', 'pyrekeeper'];
+
 function offerBoons(state) {
-  const pool = BOONS.filter((b) => !state.boons.includes(b.id));
+  const pool = BOONS.filter((b) => !state.boons.includes(b.id) && !WANDERING_BOONS.includes(b.id));
   const offer = [];
   while (offer.length < 3 && pool.length > 0) {
     const i = Math.floor(state.rng() * pool.length);
     offer.push(pool.splice(i, 1)[0].id);
+  }
+  const strangers = BOONS.filter((b) => WANDERING_BOONS.includes(b.id) && !state.boons.includes(b.id));
+  if (strangers.length) {
+    const i = Math.floor(mulberry32(state.seed * 131 + state.day)() * strangers.length);
+    offer.push(strangers[i].id);
   }
   state.boonOffer = offer.length ? offer : null;
   if (state.boonOffer) {
@@ -1026,6 +1109,25 @@ function stepCreature(state, c, dt) {
     return;
   }
 
+  if (c.type === 'wraith') {
+    // The stalker's patience in a colder shape: it waits in the deep
+    // dark and charges only once the front has passed it — and what it
+    // drops is the only ash pearl on the island.
+    if (!bold) { c.state = 'wait'; return; }
+    if (dPlayer < cfg.attackRange && c.cooldown <= 0) {
+      hurtPlayer(state, cfg.attackDamage);
+      c.cooldown = cfg.attackCooldown;
+      state.stats.charges += 1;
+      log(state, `ASH WRAITH SLAM −${cfg.attackDamage} health`, 'bad');
+      c.state = 'wait';
+      c.x -= 12; // it melts back west into the dark
+      return;
+    }
+    c.state = 'charge';
+    mv(c, p.x, p.z, cfg.speed, dt);
+    return;
+  }
+
   // scorpion: burrowed until the player comes close, then it rises.
   if (c.state === 'burrow') {
     if (dPlayer < 3) {
@@ -1289,7 +1391,7 @@ export function stepGame(state, input, dt) {
   } else p.sprintT = 0;
   const zone = zoneAt(p.x, p.z);
   const walk = (PLAYER.walkSpeed + (hasBoon(state, 'lightstep') ? 0.8 : 0)) * zone.moveMult;
-  const speed = sprinting ? PLAYER.sprintSpeed * zone.moveMult : walk;
+  const speed = sprinting ? (PLAYER.sprintSpeed + (hasBoon(state, 'longstride') ? 0.8 : 0)) * zone.moveMult : walk;
   if (moving) {
     const len = Math.hypot(mx, mz);
     p.x += (mx / len) * speed * dt;
@@ -1339,8 +1441,9 @@ export function stepGame(state, input, dt) {
   // the small flame is a hungry one — the campfire eats ×1.5 fuel.
   const motherDrain = state.lord && state.lord.type === 'mother' && !state.lord.done && !state.lord.answered ? 2 : 1;
   const eclipseBurn = eclipseNow(state) ? ECLIPSE.fireBurnMult : 1;
+  const rodBurn = state.weather === 'storm' && stationBuilt(state, 'stormrod') ? 0.6 : 1;
   if (state.fire.lit) {
-    state.fire.fuel -= weatherNow(state).fireBurn * motherDrain * eclipseBurn * dt;
+    state.fire.fuel -= weatherNow(state).fireBurn * motherDrain * eclipseBurn * rodBurn * dt;
     if (state.fire.fuel <= 0) {
       state.fire.fuel = 0;
       state.fire.lit = false;
@@ -1375,6 +1478,21 @@ export function stepGame(state, input, dt) {
       addPack(state, 'emberore', -2);
       addPack(state, 'emberiron', 1);
       log(state, 'THE FORGE smelts 1 ember iron', 'info');
+    }
+    if (stationBuilt(state, 'vat')) {
+      // Pitch first while the pack is short of it — the way lanterns
+      // wait on pitch — then brine from salt and sand.
+      if (packCount(state, 'pitch') < 3 && packCount(state, 'resin') >= 2) {
+        addPack(state, 'resin', -2);
+        addPack(state, 'pitch', 1);
+        state.stats.pitchRendered += 1;
+        log(state, 'THE VAT renders 1 ember pitch', 'info');
+      } else if (packCount(state, 'salt') >= 2 && packCount(state, 'sand') >= 1) {
+        addPack(state, 'salt', -2);
+        addPack(state, 'sand', -1);
+        addPack(state, 'brine', 1);
+        log(state, 'THE VAT renders 1 brine', 'info');
+      }
     }
   }
   // The rain catcher fills skins while it rains.
@@ -1430,6 +1548,28 @@ export function stepGame(state, input, dt) {
   stepLord(state, dt);
   if (state.lord && state.phase === 'day') state.lord = null;
 
+  // The Embermoth: the one friendly creature, born with the castaway.
+  // It reads the pack's intent and flares when a hostile commits to a
+  // charge within its watch — a warning only. Nothing in the game
+  // reads the moth back: no creature, stat, feat or score ever
+  // changes because of it. An ash shrine widens its watch to 18 m.
+  if (state.moth.flareT > 0) state.moth.flareT = Math.max(0, state.moth.flareT - dt);
+  if (state.phase === 'night') {
+    const watch = stationBuilt(state, 'shrine') ? 18 : 12;
+    let hot = false;
+    for (const c of state.creatures) {
+      const charging = c.state === 'charge' || c.state === 'dive' || c.state === 'swoop';
+      if (!charging || c.hp <= 0 || c.fleeing) { c.mothWarned = false; continue; }
+      if (Math.hypot(c.x - p.x, c.z - p.z) > watch) continue;
+      hot = true;
+      if (!c.mothWarned) {
+        c.mothWarned = true;
+        log(state, 'THE EMBERMOTH FLARES — CHARGE COMING', 'warn');
+      }
+    }
+    if (hot) state.moth.flareT = 1.2;
+  }
+
   // Feats are checked a few times a second, not every step.
   state.featT += dt;
   if (state.featT > 0.5) { state.featT = 0; checkFeats(state); }
@@ -1463,5 +1603,5 @@ export function forecast(state) {
 }
 
 export function proofStrip() {
-  return `12 NIGHTS · 4 NIGHT LORDS · ${Object.keys(CREATURES).length} CREATURES · 40 RECIPES · 20 STRUCTURES · 18 MATERIALS · ${FEATS.length} FEATS · 18 DAWN BOONS · BEACON IN 5 STAGES · ${WORLD.trees + WORLD.rocks + WORLD.emberrocks + WORLD.bushes + WORLD.reeds + WORLD.saltpans + WORLD.shrooms + WORLD.sandmounds} HARVEST NODES · 8 ZONES, 1 ISLAND`;
+  return `12 NIGHTS · 4 NIGHT LORDS · ${Object.keys(CREATURES).length} CREATURES · ${RECIPES.length} RECIPES · ${STRUCTURE_IDS.length} STRUCTURES · ${MATERIALS.length} MATERIALS · ${FEATS.length} FEATS · ${BOONS.length} DAWN BOONS · BEACON IN 5 STAGES · ${WORLD.trees + WORLD.rocks + WORLD.emberrocks + WORLD.bushes + WORLD.reeds + WORLD.saltpans + WORLD.shrooms + WORLD.sandmounds} HARVEST NODES · 8 ZONES, 1 ISLAND`;
 }

@@ -4,7 +4,8 @@
 // simulation state or the static design tables it runs on.
 import {
   CLOCK, PLAYER, RECIPES, BEACON_COSTS, CREATURES, WEATHER, NIGHTS, LORDS,
-  FEATS, BOONS, ZONES, SECTORS, MATERIALS, CRAFT, ECLIPSE, frontSpeed,
+  FEATS, BOONS, ZONES, SECTORS, MATERIALS, STRUCTURE_IDS, CRAFT, ECLIPSE,
+  frontSpeed,
 } from './config.js';
 import {
   clockString, phaseSecondsLeft, forecast, frontInfo, proofStrip, packCount,
@@ -130,7 +131,16 @@ function buildStatics() {
       '#gain-pill{position:absolute;transform:translate(-50%,-100%);background:rgba(5,8,20,0.92);' +
       'border:1.5px solid var(--gold);color:var(--cream);font-size:12px;font-weight:900;letter-spacing:0.5px;' +
       'padding:3px 10px;border-radius:4px;white-space:nowrap;display:none}' +
-      '#strip-beacon{margin-top:4px;font-size:10px;font-weight:900;letter-spacing:1.2px;color:var(--gold-soft)}';
+      '#strip-beacon{margin-top:4px;font-size:10px;font-weight:900;letter-spacing:1.2px;color:var(--gold-soft)}' +
+      '.eclipse-tag{background:rgba(245,185,33,0.18);border:1px solid var(--gold);color:var(--gold-soft);' +
+      'border-radius:3px;padding:0 5px;font-size:9.5px;font-weight:900;letter-spacing:0.8px;white-space:nowrap}' +
+      // The catalog at 52 recipes: the tallest column (WALLS & CAMP,
+      // 13 cards) outgrew the panel by two cards, so the cards sit a
+      // touch tighter — same faces, same order, half a point smaller.
+      '.rec{padding:1px 5px;margin-bottom:0}' +
+      '.rec .rn{font-size:10.5px;line-height:1.25}.rec .rc{font-size:9px;line-height:1.25}' +
+      '.rec .ra{font-size:8.5px;line-height:1.25}' +
+      '.cat-col .cat-name{margin-bottom:3px;padding-bottom:2px}';
     document.head.appendChild(st);
     const fp = document.createElement('div');
     fp.id = 'fire-pill';
@@ -368,7 +378,7 @@ export function updateHUD(state, renderer) {
     const g = gradeFor(state);
     setText('win-ledger',
       `NIGHTS ${state.nightsSurvived} OF 12 · GRADE ${g.grade} · BEACON STAGE ${state.beacon.stage} OF 5\n` +
-      `FEATS ${state.feats.length} OF ${FEATS.length} · BOONS ${state.boons.length} OF 18 · GATHERED ${state.gathered} · BUILT ${state.builtCount}\n` +
+      `FEATS ${state.feats.length} OF ${FEATS.length} · BOONS ${state.boons.length} OF ${BOONS.length} · GATHERED ${state.gathered} · BUILT ${state.builtCount}\n` +
       `CREATURES DRIVEN OFF ${state.creaturesDrivenOff} · SLAIN ${state.creaturesSlain} · LORDS ANSWERED ${state.lordsAnswered} OF 4\n` +
       `SCORE ${state.score.toLocaleString('en-US')}`);
   } else $('screen-win').style.display = 'none';
@@ -405,6 +415,7 @@ function updateIntent(state) {
       return `${cfg.plural}: ${cfg.intent[c.state] || cfg.intent.prowl || ''}`;
     });
     if (eclipseNow(state)) lines.unshift('THE EMBER ECLIPSE — THE PACK RUNS ×1.5 FAST');
+    if (state.moth && state.moth.flareT > 0) lines.unshift('THE EMBERMOTH FLARES — CHARGE COMING');
     setText('intent-lines', lines.join('\n') || 'NOTHING STIRS — YET');
     setText('intent-answer', f.lord ? `${f.lord.name} WALKS TONIGHT — ${f.lord.answerLine}` : '');
   }
@@ -435,7 +446,7 @@ function updateBoons(state) {
   const sig = state.boonOffer.join(',');
   if (sig === boonSig) return;
   boonSig = sig;
-  setText('boon-count', `KEPT ${state.boons.length} OF 18`);
+  setText('boon-count', `KEPT ${state.boons.length} OF ${BOONS.length}`);
   $('boon-row').innerHTML = state.boonOffer.map((id, i) => {
     const b = BOONS.find((x) => x.id === id);
     return `<button class="boon-btn" data-boon="${i}"><span class="bn">${b ? b.name : id}</span><span class="bd">${b ? b.desc : ''}</span></button>`;
@@ -482,8 +493,8 @@ function campLines(state) {
     `BEACON: STAGE ${state.beacon.stage} OF 5${beaconLit(state) ? ' · LIT' : ''}`,
     state.beacon.stage < 5 ? `NEXT STAGE: ${costLine(BEACON_COSTS[state.beacon.stage])}` : 'BEACON COMPLETE',
     `RING: ${ring} · SPIKES ${state.spikes ? state.spikes.uses : 0} · SALT ${state.saltCircle ? 'POURED' : '—'}`,
-    `STRUCTURES: ${state.structures.length} OF 20 RAISED`,
-    `PACK: ${packKinds(state)} OF 18 MATERIALS HELD`,
+    `STRUCTURES: ${state.structures.length} OF ${STRUCTURE_IDS.length} RAISED`,
+    `PACK: ${packKinds(state)} OF ${MATERIALS.length} MATERIALS HELD`,
     `TONIGHT: NIGHT ${f.night} · ${f.eclipse ? 'ECLIPSE' : f.weather} · THREAT ${f.total + (f.lord ? 5 : 0)}`,
     f.eclipse ? ECLIPSE.banner : f.lord ? `${f.lord.name} — ${f.lord.answerLine}` : 'NO LORD TONIGHT',
   ].join('\n');
@@ -500,7 +511,7 @@ function buildCampaign(state) {
   let nights = '';
   NIGHTS.forEach((n, i) => {
     const cls = i + 1 <= state.nightsSurvived ? 'done' : (state.phase === 'night' && state.day === i + 1 ? 'now' : '');
-    nights += `<div class="night-row ${cls}"><span>NIGHT ${i + 1}${n.lord ? ` <span class="lord-tag">${LORDS[n.lord].name}</span>` : ''}</span><span>${n.eclipse ? 'ECLIPSE' : WEATHER[n.weather].name} · THREAT ${nightThreat(n)}</span></div>`;
+    nights += `<div class="night-row ${cls}"><span>NIGHT ${i + 1}${n.lord ? ` <span class="lord-tag">${LORDS[n.lord].name}</span>` : ''}${n.eclipse ? ' <span class="eclipse-tag">THE EMBER ECLIPSE</span>' : ''}</span><span>${WEATHER[n.weather].name} · THREAT ${nightThreat(n)}</span></div>`;
   });
   let lords = '';
   for (const [id, cfg] of Object.entries(LORDS)) {
@@ -568,7 +579,7 @@ function buildCampaign(state) {
     `<div class="camp-col"><div class="cat-name">NIGHT LORDS — AND THEIR ANSWERS</div>${lords}` +
     `<div class="cat-name">CAMPAIGN GRADE</div><div style="display:flex;gap:12px;align-items:center"><span id="grade-big">${g.grade}</span><span style="font-size:11.5px;line-height:1.5">NEXT: ${g.next}<br>BEACON STAGE ${state.beacon.stage} OF 5 · ${'●'.repeat(state.beacon.stage)}${'○'.repeat(5 - state.beacon.stage)}</span></div>` +
     `<div class="cat-name">FEATS — ${state.feats.length} OF ${FEATS.length}</div><div class="feat-grid">${feats}</div></div>` +
-    `<div class="camp-col"><div class="cat-name">DAWN BOONS — ${state.boons.length} OF 18 KEPT</div><div>${boons}</div>` +
+    `<div class="camp-col"><div class="cat-name">DAWN BOONS — ${state.boons.length} OF ${BOONS.length} KEPT</div><div>${boons}</div>` +
     `<div class="cat-name">THE EIGHT ZONES — ONE ISLAND</div><div id="zone-wheel">${discSvg}</div>` +
     `<div class="cat-name">THE LEDGER</div><div id="campaign-stats">${stats}</div></div>`);
 }
