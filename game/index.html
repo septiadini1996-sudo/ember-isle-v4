@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>EMBER ISLE — Survive Twelve Nights</title>
+<style>
+  /* EMBER ISLE v4 visual system — one system for the live HUD and every
+     dossier frame: deep navy night panels with gold trim and square gold
+     corner accents, heavy cream display headlines, dark translucent
+     panels, red warning pills, and a quantified strip along the bottom
+     of the evidence frames. No other palette appears anywhere. */
+  :root {
+    --navy: #0a1128;
+    --panel: rgba(9, 15, 36, 0.88);
+    --gold: #f5b921;
+    --gold-soft: #ffd75e;
+    --cream: #ffeec2;
+    --ink: #e9e5d6;
+    --dim: #9aa3b8;
+    --red: #e5484d;
+    --teal: #7fd4c1;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; background: #05070f; overflow: hidden; }
+  body { font-family: "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink); }
+  #wrap { position: relative; width: 1280px; height: 720px; margin: 0 auto; transform-origin: top center; }
+  canvas#game { position: absolute; inset: 0; width: 1280px; height: 720px; display: block; }
+  #hud { position: absolute; inset: 0; pointer-events: none; }
+  #hud button { pointer-events: auto; }
+
+  .panel {
+    position: absolute;
+    background: var(--panel);
+    border: 2px solid var(--gold);
+    border-radius: 6px;
+    padding: 10px 12px;
+  }
+  .panel::before, .panel::after {
+    content: ""; position: absolute; width: 8px; height: 8px; background: var(--gold);
+  }
+  .panel::before { top: -2px; left: -2px; }
+  .panel::after { bottom: -2px; right: -2px; }
+  .display {
+    font-weight: 900; color: var(--cream); letter-spacing: 0.5px;
+    text-shadow: 2px 2px 0 rgba(5, 8, 20, 0.9), -1px -1px 0 rgba(5, 8, 20, 0.55);
+    text-transform: uppercase;
+  }
+  .small { font-size: 11px; color: var(--dim); letter-spacing: 0.4px; }
+  .gold { color: var(--gold-soft); }
+
+  /* ---- meters, top-left ---- */
+  #meters { top: 14px; left: 14px; width: 302px; padding: 10px 14px 8px; }
+  .meter { margin-bottom: 7px; }
+  .meter:last-child { margin-bottom: 2px; }
+  .meter .row { display: flex; justify-content: space-between; align-items: baseline; }
+  .meter .name { font-size: 13px; font-weight: 900; color: var(--cream); letter-spacing: 1px; }
+  .meter .note { font-size: 10px; color: var(--gold-soft); font-weight: 700; }
+  .meter .val { font-size: 17px; font-weight: 900; color: #fff; }
+  .track { height: 9px; background: rgba(255,255,255,0.13); border-radius: 3px; margin-top: 2px; overflow: hidden; }
+  .fill { height: 100%; border-radius: 3px; transition: width 0.2s; }
+  #bar-hp { background: linear-gradient(90deg, #e5484d, #ff7a45); }
+  #bar-hunger { background: linear-gradient(90deg, #d9930d, #ffd75e); }
+  #bar-stam { background: linear-gradient(90deg, #3d9c86, #7fd4c1); }
+  #bar-warm { background: linear-gradient(90deg, #e06a1b, #ffb84d); }
+  .fill.crit { animation: pulse 0.7s infinite alternate; }
+  @keyframes pulse { from { filter: brightness(0.8); } to { filter: brightness(1.5); } }
+
+  /* ---- mission, left under meters ---- */
+  #mission { top: 232px; left: 14px; width: 302px; }
+  #mission .title { font-size: 13px; margin-bottom: 5px; }
+  .mis-row { display: flex; justify-content: space-between; font-size: 12px; padding: 2.5px 0; color: var(--ink); }
+  .mis-row .st { font-weight: 800; color: var(--gold-soft); }
+  .mis-row.done .st { color: var(--teal); }
+  #mission .foot { margin-top: 5px; border-top: 1px solid rgba(245,185,33,0.35); padding-top: 5px; font-size: 10.5px; color: var(--dim); line-height: 1.5; }
+
+  /* ---- front banner, top-center ---- */
+  #front-banner { top: 12px; left: 50%; transform: translateX(-50%); width: 540px; text-align: center; padding: 8px 16px 9px; }
+  #front-title { font-size: 25px; line-height: 1.05; }
+  #front-sub { font-size: 12.5px; font-weight: 700; color: #fff; margin-top: 3px; letter-spacing: 0.3px; }
+  #front-sub .danger { color: #ff8a8e; }
+
+  /* ---- dial, top-right ---- */
+  #dial-wrap { top: 14px; right: 14px; width: 158px; text-align: center; padding: 10px 8px 8px; }
+  #dial { width: 104px; height: 104px; border-radius: 50%; margin: 0 auto; position: relative;
+          border: 3px solid var(--gold); background: #101c42; }
+  #dial-hand { position: absolute; left: 50%; top: 50%; width: 3px; height: 44px; background: var(--gold-soft);
+               transform-origin: 50% 0; border-radius: 2px; }
+  #dial-icon { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 24px; }
+  /* The Ember Eclipse: a dark disc over the moon, shown all of night 10. */
+  #dial-eclipse { position: absolute; left: 50%; top: 50%; width: 25px; height: 25px; border-radius: 50%;
+                  background: #05070f; transform: translate(-34%, -66%); display: none;
+                  box-shadow: 0 0 0 2px rgba(245, 185, 33, 0.55), 0 0 9px 3px rgba(5, 7, 15, 0.9); }
+  #dial-label { font-size: 15px; margin-top: 7px; }
+  #dial-sub { font-size: 10.5px; font-weight: 800; color: var(--red); letter-spacing: 0.5px; min-height: 13px; }
+
+  /* ---- intent / forecast, right ---- */
+  #panel-intent, #panel-forecast { top: 224px; right: 14px; width: 318px; }
+  body:not(.shot) #panel-intent, body:not(.shot) #panel-forecast { right: 160px; }
+  #panel-intent .title, #panel-forecast .title { font-size: 13.5px; margin-bottom: 5px; }
+  .step-line { font-size: 12px; padding: 3px 7px; border-radius: 3px; color: var(--ink); display: flex; gap: 7px; }
+  .step-line .n { color: var(--gold-soft); font-weight: 900; }
+  .step-line.now { background: var(--red); color: #fff; font-weight: 800; }
+  .step-line.now .n { color: #fff; }
+  .step-line.done { color: var(--dim); text-decoration: line-through; }
+  #intent-answer { margin-top: 6px; font-size: 11.5px; font-weight: 800; color: var(--gold-soft); line-height: 1.45; }
+  #intent-lines, #forecast-lines { font-size: 12px; line-height: 1.55; white-space: pre-line; }
+  #intent-foot, #forecast-foot { margin-top: 5px; font-size: 11px; font-weight: 800; color: var(--gold-soft); }
+
+  /* ---- fire line + log, bottom-left ---- */
+  #fire-line { left: 14px; bottom: 104px; max-width: 280px; padding: 6px 12px; font-size: 12.5px; font-weight: 800; color: var(--cream); line-height: 1.45; }
+  #fire-line.out { color: #ff8a8e; border-color: var(--red); }
+  #log { left: 14px; bottom: 162px; width: 340px; padding: 7px 11px; }
+  #log-lines { font-size: 11.5px; line-height: 1.5; white-space: pre-line; color: var(--ink); }
+
+  /* ---- progress strip: the twelve nights ---- */
+  #progress-strip { left: 50%; transform: translateX(-50%); bottom: 106px; width: 660px; padding: 7px 12px 8px; text-align: center; }
+  #progress-strip .cap { font-size: 10px; font-weight: 900; letter-spacing: 1.5px; color: var(--dim); margin-bottom: 4px; }
+  #night-boxes { display: flex; gap: 4px; justify-content: center; }
+  .nbox { flex: 1; padding: 3px 0 2px; border: 1.5px solid rgba(245,185,33,0.4); border-radius: 3px; font-size: 10px; font-weight: 800; color: var(--dim); }
+  .nbox .th { display: block; font-size: 8.5px; font-weight: 700; }
+  .nbox.done { background: rgba(245,185,33,0.22); color: var(--gold-soft); border-color: var(--gold); }
+  .nbox.now { background: var(--red); color: #fff; border-color: #ff8a8e; }
+  .nbox.lord { box-shadow: inset 0 -3px 0 var(--gold); }
+
+  /* ---- pack bar, bottom-center ---- */
+  #packbar { left: 50%; transform: translateX(-50%); bottom: 30px; display: flex; gap: 5px; align-items: stretch; padding: 7px 9px; }
+  #packbar .pack-label { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 12px; font-weight: 900; color: var(--gold-soft); letter-spacing: 2px; align-self: center; }
+  .slot { width: 52px; height: 52px; background: rgba(16, 28, 66, 0.9); border: 1.5px solid rgba(245,185,33,0.45); border-radius: 5px; position: relative; text-align: center; }
+  .slot .ic { font-size: 21px; line-height: 34px; display: block; }
+  .slot .ct { position: absolute; right: 3px; bottom: 1px; font-size: 12.5px; font-weight: 900; color: #fff; text-shadow: 1px 1px 0 #000; }
+  .slot .nm { position: absolute; left: 0; right: 0; top: 1px; font-size: 7.5px; font-weight: 800; color: var(--dim); letter-spacing: 0.3px; }
+  .slot.hand { border-color: var(--gold-soft); box-shadow: 0 0 0 2px rgba(255,215,94,0.5), 0 0 14px rgba(245,185,33,0.45); }
+
+  /* ---- proof strip, very bottom ---- */
+  #proof-strip { left: 0; right: 0; bottom: 0; position: absolute; background: rgba(5, 8, 20, 0.92); border-top: 1.5px solid var(--gold);
+                 color: var(--gold-soft); font-size: 11.5px; font-weight: 800; letter-spacing: 0.6px; text-align: center; padding: 4px 8px; }
+
+  /* ---- banner + toast ---- */
+  #banner { top: 104px; left: 50%; transform: translateX(-50%); padding: 6px 18px; font-size: 14px; display: none; }
+  #toast { position: absolute; top: 150px; left: 50%; transform: translateX(-50%); font-size: 15px; font-weight: 800; color: var(--cream);
+           text-shadow: 1px 1px 0 #000, -1px -1px 0 rgba(0,0,0,0.6); opacity: 0; transition: opacity 0.25s; pointer-events: none; }
+
+  /* ---- floating labels ---- */
+  #labels { position: absolute; inset: 0; overflow: hidden; }
+  .creature-label { position: absolute; transform: translate(-50%, -100%); background: rgba(9, 15, 36, 0.85); border: 1.5px solid var(--teal);
+                    color: #dff7ef; font-size: 11px; font-weight: 800; padding: 2.5px 8px; border-radius: 4px; white-space: nowrap; display: none; }
+  .creature-label.danger { border-color: var(--red); color: #ffd7d8; }
+  #lord-pill { position: absolute; transform: translate(-50%, -100%); background: rgba(60, 8, 12, 0.88); border: 2px solid var(--red);
+               color: #ffe1e2; font-size: 13px; font-weight: 900; letter-spacing: 0.6px; padding: 4px 12px; border-radius: 4px; white-space: nowrap; display: none; }
+
+  /* ---- boon chooser ---- */
+  #boon-panel { top: 50%; left: 50%; transform: translate(-50%, -50%); width: 640px; text-align: center; padding: 16px 18px; display: none; }
+  #boon-panel .title { font-size: 19px; margin-bottom: 4px; }
+  #boon-row { display: flex; gap: 10px; margin-top: 10px; }
+  .boon-btn { flex: 1; background: #101c42; border: 2px solid var(--gold); border-radius: 6px; color: var(--ink); padding: 10px 8px; cursor: pointer; font-family: inherit; }
+  .boon-btn:hover { background: #1a2c5e; }
+  .boon-btn .bn { font-size: 13.5px; font-weight: 900; color: var(--gold-soft); display: block; margin-bottom: 3px; }
+  .boon-btn .bd { font-size: 11px; color: var(--ink); line-height: 1.4; display: block; }
+
+  /* ---- quick craft bar, right (play only) ---- */
+  #craftbar { right: 14px; bottom: 108px; width: 132px; padding: 8px; display: none; }
+  #craftbar .cap { font-size: 10px; font-weight: 900; letter-spacing: 1px; color: var(--dim); text-align: center; margin-bottom: 5px; }
+  .qbtn { display: block; width: 100%; margin-bottom: 4px; background: #101c42; border: 1.5px solid rgba(245,185,33,0.5); border-radius: 4px;
+          color: var(--ink); font-family: inherit; font-size: 11px; font-weight: 800; padding: 5px 4px; cursor: pointer; }
+  .qbtn:hover { border-color: var(--gold-soft); }
+  .qbtn.cant { opacity: 0.45; }
+
+  /* ---- catalog panel (craft frame) ---- */
+  #craft-panel { top: 22px; left: 22px; right: 22px; bottom: 100px; padding: 12px 14px; display: none; }
+  #craft-panel .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  #craft-panel .head .title { font-size: 21px; }
+  #catalog { display: flex; gap: 10px; }
+  .cat-col { flex: 1; min-width: 0; }
+  .cat-col .cat-name { font-size: 11px; font-weight: 900; letter-spacing: 1px; color: var(--gold-soft); border-bottom: 1.5px solid rgba(245,185,33,0.5); padding-bottom: 3px; margin-bottom: 5px; }
+  .rec { padding: 2px 5px; border-radius: 3px; margin-bottom: 1px; }
+  .rec .rn { font-size: 11px; font-weight: 900; color: var(--cream); }
+  .rec .rc { font-size: 9.5px; color: var(--dim); }
+  .rec .ra { font-size: 9px; font-weight: 800; color: #ff9d9f; }
+  .rec.ok { background: rgba(245,185,33,0.13); }
+  .rec.ok .rc { color: var(--gold-soft); }
+  #camp-panel { width: 218px; flex: none; border-left: 1.5px solid rgba(245,185,33,0.5); padding-left: 12px; }
+  #camp-panel .cat-name { font-size: 11px; font-weight: 900; letter-spacing: 1px; color: var(--gold-soft); margin-bottom: 5px; }
+  #camp-lines { font-size: 11.5px; line-height: 1.65; white-space: pre-line; }
+
+  /* ---- campaign panel ---- */
+  #campaign-panel { inset: 22px; padding: 14px 18px; display: none; }
+  #campaign-panel .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  #campaign-panel .head .title { font-size: 21px; }
+  #campaign-cols { display: flex; gap: 16px; }
+  .camp-col { flex: 1; min-width: 0; }
+  .camp-col .cat-name { font-size: 11.5px; font-weight: 900; letter-spacing: 1px; color: var(--gold-soft); border-bottom: 1.5px solid rgba(245,185,33,0.5); padding-bottom: 3px; margin: 7px 0 5px; }
+  .camp-col .cat-name:first-child { margin-top: 0; }
+  .night-row { display: flex; justify-content: space-between; font-size: 11.5px; padding: 2.2px 4px; border-radius: 3px; color: var(--dim); }
+  .night-row.done { color: var(--ink); }
+  .night-row.now { background: rgba(229,72,77,0.25); color: #fff; font-weight: 800; }
+  .night-row .lord-tag { color: var(--gold-soft); font-weight: 800; font-size: 10px; }
+  .lord-row { font-size: 11.5px; padding: 3px 4px; line-height: 1.45; }
+  .lord-row .ln { font-weight: 900; color: var(--cream); }
+  .lord-row .la { color: #ff9d9f; font-size: 10.5px; font-weight: 700; }
+  #grade-big { font-size: 54px; line-height: 1; color: var(--gold-soft); font-weight: 900; text-shadow: 3px 3px 0 rgba(5,8,20,0.9); }
+  .feat-grid { display: flex; flex-wrap: wrap; gap: 3.5px; }
+  .feat { font-size: 9px; font-weight: 800; padding: 2.5px 5px; border: 1px solid rgba(245,185,33,0.35); border-radius: 3px; color: var(--dim); }
+  .feat.done { background: rgba(245,185,33,0.25); color: var(--gold-soft); border-color: var(--gold); }
+  .boon-chip { font-size: 9.5px; font-weight: 800; padding: 2.5px 6px; border: 1px solid rgba(127,212,193,0.4); border-radius: 8px; color: var(--dim); display: inline-block; margin: 0 3px 3.5px 0; }
+  .boon-chip.kept { background: rgba(127,212,193,0.18); color: var(--teal); border-color: var(--teal); }
+  #zone-wheel { position: relative; width: 252px; height: 252px; margin: 2px auto; border: 2px solid rgba(245,185,33,0.55); border-radius: 50%; }
+  .zone-tag { position: absolute; transform: translate(-50%, -50%); font-size: 9px; font-weight: 900; color: var(--cream); text-align: center; width: 80px; line-height: 1.25; }
+  .zone-tag.center { font-size: 11px; color: var(--gold-soft); }
+  #campaign-stats { font-size: 11.5px; line-height: 1.6; white-space: pre-line; }
+
+  /* ---- end screens ---- */
+  .screen { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column; background: rgba(4, 6, 16, 0.55); text-align: center; }
+  .screen .big { font-size: 44px; margin-bottom: 8px; }
+  .screen .ledger { font-size: 14px; font-weight: 700; color: var(--ink); line-height: 1.7; max-width: 760px; }
+  #status { position: absolute; right: 10px; bottom: 28px; font-size: 10px; color: rgba(233,229,214,0.5); }
+  body.shot #status { display: none; }
+  body.shot #craftbar { display: none !important; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="1280" height="720"></canvas>
+  <div id="hud">
+    <div id="labels"></div>
+    <div id="lord-pill"></div>
+
+    <div class="panel" id="meters">
+      <div class="meter"><div class="row"><span class="name">HEALTH</span><span class="val" id="m-hp">100</span></div><div class="track"><div class="fill" id="bar-hp" style="width:100%"></div></div></div>
+      <div class="meter"><div class="row"><span class="name">HUNGER</span><span class="note" id="hunger-note"></span><span class="val" id="m-hunger">100</span></div><div class="track"><div class="fill" id="bar-hunger" style="width:100%"></div></div></div>
+      <div class="meter"><div class="row"><span class="name">STAMINA</span><span class="val" id="m-stam">100</span></div><div class="track"><div class="fill" id="bar-stam" style="width:100%"></div></div></div>
+      <div class="meter"><div class="row"><span class="name">WARMTH</span><span class="note" id="warm-note"></span><span class="val" id="m-warm">100</span></div><div class="track"><div class="fill" id="bar-warm" style="width:100%"></div></div></div>
+    </div>
+
+    <div class="panel" id="mission">
+      <div class="title display">The Twelve Nights</div>
+      <div class="mis-row"><span>SURVIVE THE NIGHTS</span><span class="st" id="mis-nights">0 / 12</span></div>
+      <div class="mis-row"><span>RAISE THE BEACON</span><span class="st" id="mis-beacon">STAGE 0 / 5</span></div>
+      <div class="mis-row"><span>LIT AT THE LAST DAWN</span><span class="st" id="mis-rescue">—</span></div>
+      <div class="mis-row"><span>CAMPAIGN GRADE</span><span class="st" id="mis-grade">D</span></div>
+      <div class="foot">WASD MOVE · E GATHER · Q EAT · F THRUST · R FEED FIRE / BEACON · X FLARE · B BANDAGE · V WATER · G SALVE · Z ANTIDOTE · T TONIC · C CATALOG · M CAMPAIGN</div>
+    </div>
+
+    <div class="panel" id="front-banner">
+      <div class="display" id="front-title">THE NIGHT FRONT WALKS THE WORLD</div>
+      <div id="front-sub">—</div>
+    </div>
+
+    <div class="panel" id="dial-wrap">
+      <div id="dial"><div id="dial-hand"></div><div id="dial-icon">☀</div><div id="dial-eclipse"></div></div>
+      <div class="display" id="dial-label">DAY 1 OF 12</div>
+      <div id="dial-sub"></div>
+    </div>
+
+    <div class="panel" id="panel-intent">
+      <div class="title display" id="intent-title">WHAT THEY DO NEXT</div>
+      <div id="intent-steps"></div>
+      <div id="intent-lines"></div>
+      <div id="intent-answer"></div>
+      <div id="intent-foot"></div>
+    </div>
+
+    <div class="panel" id="panel-forecast" style="display:none">
+      <div class="title display" id="forecast-title">TONIGHT</div>
+      <div id="forecast-lines"></div>
+      <div id="forecast-foot"></div>
+    </div>
+
+    <div class="panel" id="fire-line">—</div>
+    <div class="panel" id="log"><div id="log-lines"></div></div>
+
+    <div class="panel" id="progress-strip">
+      <div class="cap">THE CAMPAIGN — THREAT PER NIGHT</div>
+      <div id="night-boxes"></div>
+    </div>
+
+    <div class="panel" id="packbar"><span class="pack-label">PACK</span></div>
+
+    <div id="proof-strip">—</div>
+    <div class="panel display" id="banner"><span id="banner-text"></span></div>
+    <div id="toast"></div>
+
+    <div class="panel" id="boon-panel">
+      <div class="title display">Dawn — Choose One Boon</div>
+      <div class="small">THE ISLAND GIVES ONE GIFT PER DAWN KEPT. <span class="gold" id="boon-count"></span></div>
+      <div id="boon-row"></div>
+    </div>
+
+    <div class="panel" id="craftbar">
+      <div class="cap">QUICK CRAFT</div>
+      <div id="craftbar-btns"></div>
+    </div>
+
+    <div class="panel" id="craft-panel">
+      <div class="head"><span class="title display" id="craft-title">Craft — 40 Recipes</span><span class="small" id="craft-sub"></span></div>
+      <div id="catalog"></div>
+    </div>
+
+    <div class="panel" id="campaign-panel">
+      <div class="head"><span class="title display">The Campaign — Twelve Nights</span><span class="small" id="campaign-sub"></span></div>
+      <div id="campaign-cols"></div>
+    </div>
+
+    <div class="screen" id="screen-win">
+      <div class="big display" style="color:var(--gold-soft)">Rescued — The Ship Turns In</div>
+      <div class="ledger" id="win-ledger"></div>
+    </div>
+    <div class="screen" id="screen-dead">
+      <div class="big display" style="color:#ff8a8e">The Island Keeps You</div>
+      <div class="ledger" id="dead-cause"></div>
+    </div>
+  </div>
+  <div id="status"></div>
+</div>
+<script>
+  // Scale the fixed 1280x720 stage to the window, letterboxed.
+  function fit() {
+    const s = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+    const wrap = document.getElementById('wrap');
+    wrap.style.transform = `translateY(${Math.max(0, (window.innerHeight - 720 * s) / 2)}px) scale(${s})`;
+  }
+  window.addEventListener('resize', fit);
+  fit();
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
