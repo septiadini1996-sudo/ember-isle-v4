@@ -96,6 +96,17 @@ function buildStatics() {
       });
     });
   }
+  // Restart controls (play mode): the end-screen PLAY AGAIN buttons and
+  // the corner RESTART button. A fresh island is a fresh page load: the
+  // state is created from a fixed seed and every module-level cache in
+  // this file (the text cache, the built statics, the pending picks)
+  // dies with the page, so a reload is the one reset that provably
+  // carries nothing over. In shot mode the screens never show and the
+  // corner button is hidden by CSS, so the wiring is inert there.
+  for (const id of ['btn-again-win', 'btn-again-dead', 'restart-btn']) {
+    const b = $(id);
+    if (b) b.addEventListener('click', () => location.reload());
+  }
 }
 
 // ---- panel toggles (play mode) ----------------------------------------------
@@ -307,7 +318,7 @@ export function updateHUD(state, renderer) {
   } else $('screen-win').style.display = 'none';
   if (state.dead && !uiState.shot) {
     $('screen-dead').style.display = 'flex';
-    setText('dead-cause', `YOU DIED — ${state.deathCause} · NIGHT ${Math.min(state.day, 12)} OF 12 · SCORE ${state.score.toLocaleString('en-US')}\nTHE PAGE RELOADS THE ISLAND — THE ISLAND REMEMBERS NOTHING`);
+    setText('dead-cause', `YOU DIED — ${state.deathCause} · NIGHT ${Math.min(state.day, 12)} OF 12 · SCORE ${state.score.toLocaleString('en-US')}\nTHE ISLAND REMEMBERS NOTHING — ↻ PLAY AGAIN STARTS IT OVER`);
   } else $('screen-dead').style.display = 'none';
 }
 

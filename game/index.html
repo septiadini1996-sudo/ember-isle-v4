@@ -215,9 +215,22 @@
   .screen { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column; background: rgba(4, 6, 16, 0.55); text-align: center; }
   .screen .big { font-size: 44px; margin-bottom: 8px; }
   .screen .ledger { font-size: 14px; font-weight: 700; color: var(--ink); line-height: 1.7; max-width: 760px; }
+  .play-again { margin-top: 20px; background: #101c42; border: 2px solid var(--gold); border-radius: 6px;
+                color: var(--gold-soft); font-family: inherit; font-size: 20px; font-weight: 900;
+                letter-spacing: 1px; text-transform: uppercase; padding: 14px 36px; cursor: pointer;
+                text-shadow: 2px 2px 0 rgba(5, 8, 20, 0.9); }
+  .play-again:hover { background: #1a2c5e; }
+
+  /* ---- restart, bottom-left corner (play only) ---- */
+  #restart-btn { position: absolute; left: 14px; bottom: 34px; background: var(--panel);
+                 border: 2px solid var(--gold); border-radius: 6px; color: var(--gold-soft);
+                 font-family: inherit; font-size: 12px; font-weight: 900; letter-spacing: 1px;
+                 text-transform: uppercase; padding: 8px 12px; cursor: pointer; }
+  #restart-btn:hover { background: #1a2c5e; }
   #status { position: absolute; right: 10px; bottom: 28px; font-size: 10px; color: rgba(233,229,214,0.5); }
   body.shot #status { display: none; }
   body.shot #craftbar { display: none !important; }
+  body.shot #restart-btn { display: none !important; }
 </style>
 </head>
 <body>
@@ -303,13 +316,17 @@
       <div id="campaign-cols"></div>
     </div>
 
+    <button id="restart-btn" title="Start the island over">↻ Restart</button>
+
     <div class="screen" id="screen-win">
       <div class="big display" style="color:var(--gold-soft)">Rescued — The Ship Turns In</div>
       <div class="ledger" id="win-ledger"></div>
+      <button class="play-again" id="btn-again-win">↻ Play Again</button>
     </div>
     <div class="screen" id="screen-dead">
       <div class="big display" style="color:#ff8a8e">The Island Keeps You</div>
       <div class="ledger" id="dead-cause"></div>
+      <button class="play-again" id="btn-again-dead">↻ Play Again</button>
     </div>
   </div>
   <div id="status"></div>
