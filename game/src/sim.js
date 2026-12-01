@@ -52,6 +52,9 @@ export function createGame(seed = SEED) {
     boonOffer: null, // [id, id, id] waiting at dawn
     feats: [], // unlocked feat ids
     log: [],
+    fx: [], // render-only effect events {kind, x, z, t, val, c}: hits,
+    // feeds, deaths — the renderer draws them while they are fresh and
+    // the step prunes them; nothing in the sim ever reads them back.
     score: 0, gathered: 0, builtCount: 0, chargesSurvived: 0, berriesEaten: 0,
     nightsSurvived: 0, creaturesDrivenOff: 0, creaturesSlain: 0, firesFed: 0,
     lordsAnswered: 0,
@@ -71,6 +74,12 @@ export function log(state, text, kind = 'info') {
   if (state.log.length > 40) state.log.shift();
 }
 
+// One effect event for the renderer: a thing that just happened, at a
+// place, at the sim's own time. Display only — see state.fx.
+export function pushFx(state, kind, x, z, val = 0, c = null) {
+  state.fx.push({ kind, x, z, t: state.time, val, c });
+}
+
 export function clockString(state) {
   const mins = state.phase === 'day'
     ? CLOCK.dawnHour * 60 + (state.phaseT / CLOCK.daySeconds) * 12 * 60
@@ -80,6 +89,7 @@ export function clockString(state) {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+// ---- clock & weather ---------------------------------------------------------
 export function phaseSecondsLeft(state) {
   return (state.phase === 'day' ? CLOCK.daySeconds : CLOCK.nightSeconds) - state.phaseT;
 }
@@ -148,6 +158,7 @@ export function playerDeepDark(state) {
   return deepDark(state, p.x, p.z) && !p.lantern;
 }
 
+// ---- the night front -----------------------------------------------------------
 // How fast warmth falls at night, away from warmth. The full stack: weather,
 // zone, the front (deep 1.7x / twilight 0.4x), a carried light, and boons.
 export function warmthFallRate(state) {
@@ -235,6 +246,8 @@ export function gather(state) {
   if (node.kind === 'tree' || node.kind === 'rock' || node.kind === 'emberrock') {
     const dmg = (node.kind === 'tree' && p.axe) || (node.kind !== 'tree' && p.pick) ? 1.5 : 1;
     node.hits -= dmg;
+    // Every swing lands somewhere visible: chips off wood, sparks off stone.
+    pushFx(state, node.kind === 'tree' ? 'chip' : 'spark', node.x, node.z);
     if (node.hits > 0) return node.kind === 'tree' ? 'CHOP…' : 'MINE…';
     if (node.kind === 'tree') {
       let wood = (p.axe ? GATHER.treeWoodAxe : GATHER.treeWood) + bonus + (hasBoon(state, 'strongback') ? 1 : 0);
@@ -334,8 +347,15 @@ export function canCraft(state, id) {
     return { ok: false, why: 'already built' };
   }
   const cost = costFor(state, r);
+  // The full shortfall, not just the first gap: a player planning a
+  // build needs every missing piece in one line.
+  const missing = [];
   for (const [k, v] of Object.entries(cost)) {
-    if (packCount(state, k) < v) return { ok: false, why: `need ${v} ${k}` };
+    const short = v - packCount(state, k);
+    if (short > 0) missing.push([k, short]);
+  }
+  if (missing.length) {
+    return { ok: false, missing, why: `NEED ${missing.map(([k, v]) => `${v} ${k.toUpperCase()}`).join(' · ')}` };
   }
   return { ok: true };
 }
@@ -363,6 +383,7 @@ export function craft(state, id) {
     log(state, 'CAMPFIRE built — warmth and light, wolves keep away', 'good');
   } else if (id === 'beacon') {
     state.beacon.stage += 1;
+    pushFx(state, 'stageup', state.beacon.x, state.beacon.z, state.beacon.stage);
     state.beacon.fuel += BEACON.fuelPerStage * (hasBoon(state, 'pyrekeeper') ? 1.25 : 1);
     state.score += SCORE.perBeaconStage;
     if (state.beacon.stage === 1) state.structures.push({ id: 'beacon', x: state.beacon.x, z: state.beacon.z });
@@ -572,6 +593,7 @@ export function feedFire(state) {
     target.lit = true;
     target.fuel += target.fuel > 0 ? per : CRAFT.fireFuelPerWood;
     state.firesFed += 1;
+    pushFx(state, 'feed', target.x, target.z);
     return `${name} FED · +${Math.round(per)} S`;
   }
   if (packCount(state, 'emberoil') > 0) {
@@ -579,6 +601,7 @@ export function feedFire(state) {
     target.lit = true;
     target.fuel += 60;
     state.firesFed += 1;
+    pushFx(state, 'feed', target.x, target.z);
     return `${name} FED WITH EMBER OIL · +60 S`;
   }
   return 'NO WOOD — chop a tree first';
@@ -592,14 +615,19 @@ export function feedBeacon(state) {
   addPack(state, 'emberoil', -1);
   state.beacon.fuel += BEACON.fuelPerOil;
   state.firesFed += 1;
+  pushFx(state, 'feed', state.beacon.x, state.beacon.z);
   log(state, `BEACON FED — +${BEACON.fuelPerOil} S OF FLAME`, 'good');
   return `BEACON FED · +${BEACON.fuelPerOil} S`;
 }
 
 export function burnFlare(state) {
   const p = state.player;
-  if (p.flares <= 0) return 'NO FLARE — roll one (fiber, resin, salt)';
+  if (p.flares <= 0) {
+    log(state, 'NO FLARE — CRAFT ONE (FIRE & LIGHT)', 'warn');
+    return 'NO FLARE — CRAFT ONE (FIRE & LIGHT)';
+  }
   p.flares -= 1;
+  pushFx(state, 'flare', p.x, p.z);
   for (const c of state.creatures) { c.fleeing = true; c.state = 'flee'; }
   if (state.lord) recoilLord(state, 10);
   log(state, 'FLARE BURNS — the dark itself flinches', 'good');
@@ -632,6 +660,7 @@ export function thrustSpear(state) {
     if (diff > Math.PI) diff = Math.PI * 2 - diff;
     if (diff > 1.1) continue;
     c.hp -= dmg;
+    pushFx(state, 'hit', c.x, c.z, dmg, c);
     c.fleeing = true;
     c.state = 'flee';
     hit++;
@@ -648,6 +677,7 @@ export function thrustSpear(state) {
 }
 
 export function slayCreature(state, c) {
+  pushFx(state, 'slay', c.x, c.z, 0, c);
   state.creaturesSlain += 1;
   if (c.type === 'wraith') state.stats.wraithsSlain += 1;
   state.score += CREATURES[c.type].slayScore;
@@ -658,6 +688,7 @@ export function slayCreature(state, c) {
 export function recoilLord(state, metres) {
   const lord = state.lord;
   if (!lord) return;
+  pushFx(state, 'lordhit', lord.x, lord.z, metres);
   const d = Math.hypot(lord.x - state.fire.x, lord.z - state.fire.z) || 1;
   lord.x += ((lord.x - state.fire.x) / d) * metres;
   lord.z += ((lord.z - state.fire.z) / d) * metres;
@@ -749,6 +780,7 @@ export function chooseBoon(state, index) {
   const id = state.boonOffer[index];
   state.boons.push(id);
   state.boonOffer = null;
+  pushFx(state, 'boon', state.player.x, state.player.z);
   log(state, `BOON KEPT — ${BOONS.find((b) => b.id === id).name}`, 'good');
 }
 
@@ -788,6 +820,7 @@ function hurtPlayer(state, dmg) {
   const p = state.player;
   const real = hasBoon(state, 'wolfscar') ? dmg * 0.8 : dmg;
   p.hp -= real;
+  pushFx(state, 'phit', p.x, p.z, Math.round(real));
   return real;
 }
 
@@ -1350,6 +1383,8 @@ export function stepGame(state, input, dt) {
   const p = state.player;
   state.time += dt;
   state.phaseT += dt;
+  // Effect events live three seconds of sim time, then they are gone.
+  if (state.fx.length) state.fx = state.fx.filter((e) => state.time - e.t < 3);
   if (state.bannerT > 0) state.bannerT -= dt;
   if (p.gatherPulse > 0) p.gatherPulse -= dt;
   if (p.poisonT > 0) {

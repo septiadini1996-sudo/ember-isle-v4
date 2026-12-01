@@ -104,12 +104,12 @@ export function nextBuild(state) {
         !['palisade', 'stonewall', 'spikerow', 'snare'].includes(id)) continue;
     const c = canCraft(state, id);
     if (c.ok) return id;
-    if (c.why && c.why.startsWith('need')) {
+    if (c.missing && c.missing.length) {
       // A build blocked by a creature drop (hide, bone) cannot be
       // gathered for — no node drops it. Fixating on it deadlocked a
       // whole campaign at the fire; skip it and let the kill that
       // drops the part reopen it later.
-      const mat = c.why.split(' ').pop();
+      const mat = c.missing[0][0];
       if (mat === 'hide' || mat === 'bone') continue;
       return id;
     }
@@ -380,8 +380,9 @@ export function pilotInput(state, pilot) {
   // they arrive through the build order, not the wild.
   let target = gatherTargetFor(state, build ? recipeById(build) : null);
   let beaconMissing = false;
-  const buildWaiting = build && !canCraft(state, build).ok &&
-    (canCraft(state, build).why || '').startsWith('need');
+  const bwCheck = build ? canCraft(state, build) : null;
+  const buildWaiting = build && bwCheck && !bwCheck.ok &&
+    !!(bwCheck.missing && bwCheck.missing.length);
   if (!buildWaiting && state.beacon.stage < 5) {
     const bc = BEACON_COSTS[state.beacon.stage];
     const missing = Object.entries(bc).find(([k, v]) =>
@@ -441,10 +442,35 @@ export function makeShot(name) {
   if (name === 'cover') {
     // Night 9: the Long Pilgrim strides in from the rim and reaches the fire
     // ring mid-sequence, decoy not yet stamped — the lord fight at camp,
-    // frozen while its intent panel still has steps to run.
+    // frozen while its intent panel still has steps to run. The freeze
+    // catches a real feed of the fire a breath earlier: the pilot's own
+    // feeds land when the fuel runs low, which is never while the lord
+    // is in the frame, so the shot's hand feeds once as the lord crosses
+    // the ring — the same input a player presses, sparks and all.
+    const inWindow = (s) => s.phase === 'night' && s.day === 9 && s.lord && !s.lord.done && !s.lord.answered &&
+      s.lord.x >= s.fire.x + 5 && Math.hypot(s.lord.x - s.fire.x, s.lord.z - s.fire.z) <= 13;
     const r = driveUntil(state, (s) => s.phase === 'night' && s.day === 9 && s.lord && !s.lord.done && !s.lord.answered &&
-      s.lord.x >= s.fire.x + 5 && Math.hypot(s.lord.x - s.fire.x, s.lord.z - s.fire.z) <= 13);
+      Math.hypot(s.lord.x - s.fire.x, s.lord.z - s.fire.z) <= 15.5);
     if (!r.done) throw new Error(`cover drive failed (dead=${state.dead} rescued=${state.rescued} day=${state.day} phase=${state.phase})`);
+    const dt = 1 / 30;
+    let fed = false, steps = 0;
+    while (steps++ < 600 && !state.dead && !inWindow(state)) {
+      let input = pilotInput(state, r.pilot);
+      const L = state.lord;
+      if (!fed && L && L.x >= state.fire.x + 3.5 &&
+          distToFire(state) <= 4.5 && packCount(state, 'wood') > 0) {
+        input = {
+          forward: false, back: false, left: false, right: false, sprint: false,
+          turn: 0, gather: false, eat: false, thrust: false, feed: true,
+          feedBeacon: false, flare: false, bandage: false, waterskin: false,
+          use: null, craft: null, boon: null,
+        };
+        fed = true;
+      }
+      stepGame(state, input, dt);
+    }
+    if (!inWindow(state)) throw new Error(`cover drive failed at the ring (dead=${state.dead} day=${state.day} phase=${state.phase})`);
+    state.coverFed = fed; // the report reads this: were the sparks earned?
     state.toast = '';
     return { state, cam: { eye: [6, 6, 37], target: [2.5, 2.5, 25.2], zoom: 1.66, rim: 0.66 }, overlay: 'cover' };
   }
@@ -482,9 +508,10 @@ export function makeShot(name) {
     // He sprints west along the south shore ahead of the dark, waits in
     // lantern light while the front walks up behind him, then closes on
     // the grazing boar until it commits (bold in the deep dark, inside
-    // 8 m) — and veers east along the rim. The freeze is the first
-    // strides of the run: the boar hard behind his left shoulder, still
-    // charging, the front's edge at its back, camp 18 m behind them.
+    // 8 m) — and turns to meet the charge with the spear. The freeze is
+    // the struck step: the boar at his shoulder, the impact flash on
+    // its hide and the true damage number lifting off it, the front's
+    // edge at its back, camp 18 m behind them.
     const r = driveUntil(state, (s) => s.phase === 'night' && s.day === 7 && s.phaseT >= 2);
     if (!r.done) throw new Error(`chase drive failed (dead=${state.dead} day=${state.day} phase=${state.phase})`);
     const dt = 1 / 30;
@@ -530,21 +557,47 @@ export function makeShot(name) {
     while (steps++ < 90 && !state.dead && boar && boar.state === 'charge' && dTo(boar) > 4.4) {
       toward(boar.x, boar.z, true);
     }
-    // ...then veer east along the rim and freeze in the first strides:
-    // boar tangentially behind, still charging, runner at full sprint.
+    // ...then turn and meet it: face the boar and thrust the moment it
+    // is inside spear reach, and freeze on the struck step — the impact
+    // flash and the damage number are the frame's subject now, not a
+    // moment the renderer invents. If the strike never connects (the
+    // boar breaks off, or rams first), the old freeze stands: veer east
+    // along the rim, boar tangentially behind, still charging.
+    let struck = false;
     steps = 0;
-    let froze = false;
-    while (steps++ < 40 && !state.dead && boar) {
-      toward(34, 20, true);
+    while (steps++ < 60 && !state.dead && boar && boar.hp > 0 && boar.state === 'charge') {
       const p = state.player;
-      const th = Math.atan2(p.x, p.z);
-      const tang = (boar.x - p.x) * Math.cos(th) - (boar.z - p.z) * Math.sin(th);
-      if (boar.state === 'charge' && dTo(boar) <= 5.2 && tang < -1.9) { froze = true; break; }
-      if (boar.state !== 'charge') break;
+      const d = dTo(boar);
+      if (d > 3.6) { toward(boar.x, boar.z, true); continue; } // close the last metres head-on
+      const input = run(false);
+      const diff = Math.abs(wrapAngle(Math.atan2(boar.x - p.x, boar.z - p.z) - p.angle));
+      if (d <= 3.1 && diff <= 0.5) input.thrust = true;
+      else { input.moveX = (boar.x - p.x) / d; input.moveZ = (boar.z - p.z) / d; }
+      stepGame(state, input, dt);
+      if (state.fx.some((e) => e.kind === 'hit' && e.c === boar)) { struck = true; break; }
     }
-    if (!froze || !boar || boar.state !== 'charge') {
+    let froze = false;
+    if (struck) {
+      // One quiet step: the flash is still blooming and the flinch
+      // still red on the hide while the number lifts — the freeze
+      // sits inside the effect's first breath, not after it.
+      stepGame(state, run(false), dt);
+      froze = true;
+    } else {
+      steps = 0;
+      while (steps++ < 40 && !state.dead && boar) {
+        toward(34, 20, true);
+        const p = state.player;
+        const th = Math.atan2(p.x, p.z);
+        const tang = (boar.x - p.x) * Math.cos(th) - (boar.z - p.z) * Math.sin(th);
+        if (boar.state === 'charge' && dTo(boar) <= 5.2 && tang < -1.9) { froze = true; break; }
+        if (boar.state !== 'charge') break;
+      }
+    }
+    if (!froze || !boar || (!struck && boar.state !== 'charge')) {
       throw new Error(`chase drive failed: no committed boar (dead=${state.dead} day=${state.day} phaseT=${Math.round(state.phaseT)})`);
     }
+    state.chaseStruck = struck; // the report reads this: did the spear land?
     state.toast = '';
     const p = state.player;
     // The camera watches the midpoint of runner and boar. The freeze

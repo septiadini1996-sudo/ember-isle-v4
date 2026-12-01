@@ -21,8 +21,6 @@ export function zoneAt(x, z) {
   }
   return ZONES[4];
 }
-export function zoneById(id) { return ZONES.find((z) => z.id === id); }
-
 export function makeWorld(seed = SEED) {
   const rand = mulberry32(seed);
   const noise = makeNoise(seed);

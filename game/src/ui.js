@@ -212,9 +212,14 @@ function applyVisibility(state) {
     show('fire-line', false); show('log', false); show('progress-strip', false);
     show('packbar', false); show('craft-panel', false); show('craftbar', false);
   } else {
+    // Play mode. On the end screens the intent and forecast panels go
+    // away entirely: the death and rescue screens are translucent, and
+    // a live panel shining through behind their text stacks the two
+    // into one unreadable block.
+    const ended = state.dead || state.rescued;
     show('meters', true); show('mission', true); show('front-banner', true); show('dial-wrap', true);
-    show('panel-intent', night && !uiState.catalogOpen && !uiState.campaignOpen);
-    show('panel-forecast', !night && !uiState.catalogOpen && !uiState.campaignOpen);
+    show('panel-intent', night && !uiState.catalogOpen && !uiState.campaignOpen && !ended);
+    show('panel-forecast', !night && !uiState.catalogOpen && !uiState.campaignOpen && !ended);
     show('fire-line', true); show('log', state.log.length > 0);
     show('progress-strip', true); show('packbar', true, 'flex'); show('proof-strip', true);
     show('craft-panel', uiState.catalogOpen); show('campaign-panel', uiState.campaignOpen);
@@ -313,7 +318,15 @@ export function updateHUD(state, renderer) {
     setText('fire-line', `🔥 FIRE OUT IN ${fmtTime(state.fire.fuel)} · FEED 1 WOOD = +${CRAFT.fireFuelPerWood}S · ${packCount(state, 'wood')} WOOD IN PACK` +
       (state.beacon.stage > 0 ? ` · BEACON FUEL ${fmtTime(state.beacon.fuel)}` : ''));
   } else {
-    setText('fire-line', `FIRE IS OUT — R WITH WOOD TO RELIGHT · ${packCount(state, 'wood')} WOOD IN PACK`);
+    // The ring's distance in the game's own unit: the rim signs count
+    // paces as bearing difference × 43, and this line counts the same
+    // way, so the number on the sign you pass is the number you were
+    // promised.
+    let dth = Math.atan2(p.x, p.z) - Math.atan2(state.fire.x, state.fire.z);
+    while (dth > Math.PI) dth -= Math.PI * 2;
+    while (dth < -Math.PI) dth += Math.PI * 2;
+    const paces = Math.round(Math.abs(dth) * 43);
+    setText('fire-line', `FIRE IS OUT — R WITH WOOD TO RELIGHT · ${packCount(state, 'wood')} WOOD IN PACK · THE RING IS ${paces} PACES FROM YOU`);
   }
 
   // ---- log ----
@@ -362,6 +375,8 @@ export function updateHUD(state, renderer) {
     if (state.toastT > 90) { state.toast = ''; state.toastT = 0; $('toast').style.opacity = '0'; }
   }
 
+  // ---- quick craft: every button carries its full price ----
+  updateQuickCraft(state);
   // ---- boon chooser ----
   updateBoons(state);
   // ---- big panels (cached rebuilds) ----
@@ -434,6 +449,40 @@ function updateForecast(state) {
     (f.eclipse ? `\n${ECLIPSE.banner}` : '') +
     (f.lord ? `\n${f.lord.name} WALKS — ${f.lord.answerLine}` : ''));
   setText('forecast-foot', `DUSK IN ${fmtTime(phaseSecondsLeft(state))} · BUILD THE ANSWER BEFORE THE NIGHT THAT ASKS FOR IT`);
+}
+
+// ---- quick craft -------------------------------------------------------------
+// The bar's buttons say what a build costs BEFORE the click, not after:
+// the full shortfall against the pack, in the same NEED line the craft
+// refusal itself now gives. A button that can fire reads plain.
+let quickSig = '';
+function updateQuickCraft(state) {
+  const qb = $('craftbar-btns');
+  if (!qb) return;
+  const btns = qb.querySelectorAll('[data-qcraft]');
+  if (!btns.length) return;
+  let sig = '';
+  const labels = [];
+  btns.forEach((el) => {
+    const id = el.dataset.qcraft;
+    if (id === '__catalog') { labels.push(null); return; }
+    const r = RECIPES.find((x) => x.id === id);
+    const chk = canCraft(state, id);
+    const label = chk.ok ? (r ? r.name : id)
+      : chk.missing && chk.missing.length
+        ? `${r ? r.name : id} — NEED ${chk.missing.map(([k, v]) => `${v} ${k.toUpperCase()}`).join(' · ')}`
+        : `${r ? r.name : id} — ${chk.why.toUpperCase()}`;
+    labels.push([el, label, !chk.ok]);
+    sig += `${id}:${label}|`;
+  });
+  if (sig === quickSig) return;
+  quickSig = sig;
+  for (const item of labels) {
+    if (!item) continue;
+    const [el, label, cant] = item;
+    if (el.textContent !== label) el.textContent = label;
+    el.classList.toggle('cant', cant);
+  }
 }
 
 // ---- boons -------------------------------------------------------------------
@@ -605,11 +654,17 @@ function updateLabels(state, renderer) {
     labelPool.push(d);
   }
   const placed = [];
+  // The label window: dossier frames keep the tight central gate their
+  // composition was built with; live play labels anything on screen —
+  // a creature at the frame's edge is exactly the one about to matter.
+  const shotMode = !!uiState.shot;
+  const xLo = shotMode ? 330 : 24, xHi = shotMode ? 950 : 1256;
+  const yLo = shotMode ? 180 : 30, yHi = shotMode ? 600 : 700;
   sorted.forEach((c, i) => {
     const el = labelPool[i];
     const y = state.world.heightAt(c.x, c.z) + (c.type === 'hawk' || c.type === 'bat' ? c.y + 1 : 1.7);
     const s = renderer.project(c.x, y, c.z);
-    if (!s || s.x < 330 || s.x > 950 || s.y < 180 || s.y > 600) { el.style.display = 'none'; return; }
+    if (!s || s.x < xLo || s.x > xHi || s.y < yLo || s.y > yHi) { el.style.display = 'none'; return; }
     if (placed.some(([px, py]) => Math.hypot(px - s.x, py - s.y) < 90)) { el.style.display = 'none'; return; }
     placed.push([s.x, s.y]);
     el.style.display = 'block';

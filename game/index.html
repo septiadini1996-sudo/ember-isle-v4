@@ -127,9 +127,9 @@
   #packbar { left: 50%; transform: translateX(-50%); bottom: 30px; display: flex; gap: 5px; align-items: stretch; padding: 7px 9px; }
   #packbar .pack-label { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 12px; font-weight: 900; color: var(--gold-soft); letter-spacing: 2px; align-self: center; }
   .slot { width: 52px; height: 52px; background: rgba(16, 28, 66, 0.9); border: 1.5px solid rgba(245,185,33,0.45); border-radius: 5px; position: relative; text-align: center; }
-  .slot .ic { font-size: 21px; line-height: 34px; display: block; }
+  .slot .ic { font-size: 21px; line-height: 28px; display: block; margin-top: 9px; }
   .slot .ct { position: absolute; right: 3px; bottom: 1px; font-size: 12.5px; font-weight: 900; color: #fff; text-shadow: 1px 1px 0 #000; }
-  .slot .nm { position: absolute; left: 0; right: 0; top: 1px; font-size: 7.5px; font-weight: 800; color: var(--dim); letter-spacing: 0.3px; }
+  .slot .nm { position: absolute; left: 0; right: 0; top: 1px; font-size: 7px; font-weight: 800; color: var(--dim); letter-spacing: 0; white-space: nowrap; }
   .slot.hand { border-color: var(--gold-soft); box-shadow: 0 0 0 2px rgba(255,215,94,0.5), 0 0 14px rgba(245,185,33,0.45); }
 
   /* ---- proof strip, very bottom ---- */
@@ -227,7 +227,8 @@
                  font-family: inherit; font-size: 12px; font-weight: 900; letter-spacing: 1px;
                  text-transform: uppercase; padding: 8px 12px; cursor: pointer; }
   #restart-btn:hover { background: #1a2c5e; }
-  #status { position: absolute; right: 10px; bottom: 28px; font-size: 10px; color: rgba(233,229,214,0.5); }
+  #status { position: absolute; right: 10px; bottom: 28px; font-size: 10px; color: rgba(233,229,214,0.5);
+            max-width: 440px; text-align: right; line-height: 1.5; }
   body.shot #status { display: none; }
   body.shot #craftbar { display: none !important; }
   body.shot #restart-btn { display: none !important; }

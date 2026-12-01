@@ -22,9 +22,6 @@ export const WORLD = {
   sandmounds: 10,
   clearRadius: 7, // nothing spawns this close to the landing beach
 };
-export const NODE_TOTAL = WORLD.trees + WORLD.rocks + WORLD.emberrocks + WORLD.bushes +
-  WORLD.reeds + WORLD.saltpans + WORLD.shrooms + WORLD.sandmounds; // 192
-
 // Eight zones on one island. The crater heart (r < 11) and the shoreline
 // ring (r >= 38) are rings; the six lands between them are 60-degree
 // sectors, north at angle 0, running clockwise. Each zone has its own
@@ -536,4 +533,3 @@ export const PALETTE = {
   ember: [1.0, 0.30, 0.05],
 };
 
-export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';

@@ -12,9 +12,9 @@
 // simulation state, and every flicker and flap is a function of
 // state.time alone, so a frozen dossier frame renders the same bytes
 // every time.
-import { WORLD, PALETTE, NIGHTS, ECLIPSE, CREATURES } from './config.js';
+import { WORLD, PALETTE, NIGHTS, ECLIPSE, CREATURES, PLAYER } from './config.js';
 import { zoneAt } from './world.js';
-import { lightSources } from './sim.js';
+import { lightSources, playerDeepDark } from './sim.js';
 import { mulberry32 } from './random.js';
 
 // Ground tint per zone: the rim band reads as eight countries at a glance.
@@ -28,7 +28,7 @@ const ZONE_TINTS = {
   frostholm: [0.62, 0.68, 0.70],
   shoreline: [0.85, 0.76, 0.54],
 };
-const INK = 'rgba(6,9,18,0.94)'; // the dark outline every figure wears
+const INK = 'rgba(6,9,18,0.97)'; // the dark outline every figure wears
 // Camp works stand larger than the world props: in the close-up framing
 // the fire, the beacon and the ring must hold their own beside the hero.
 const STRUCT_SCALE = 1.3;
@@ -156,6 +156,11 @@ export class Renderer {
   // the castaway's bearing, slid a little by the mouse pan.
   viewFor(state, cam) {
     const W = this.canvas.width, H = this.canvas.height;
+    // A staged camera (eye + target) is a dossier frame; a following
+    // camera is live play. The play aids — the gather prompt, the
+    // darkness warning — belong to play alone and never pose for a
+    // frame the sim did not earn.
+    this.playCam = !(cam.eye && cam.target);
     let fx, fz, dist;
     if (cam.eye && cam.target) {
       fx = cam.target[0];
@@ -287,6 +292,21 @@ export class Renderer {
     const dark = this.darknessFor(state);
     this.snowy = state.weather === 'snow';
 
+    // A struck lord rocks the frame itself: a micro-shake keyed to
+    // the recoil event the sim recorded, gone in a quarter second.
+    let shakeX = 0, shakeY = 0;
+    for (const e of state.fx || []) {
+      if (e.kind !== 'lordhit') continue;
+      const a = state.time - e.t;
+      if (a >= 0 && a < 0.28) {
+        const amp = (1 - a / 0.28) * 3.4;
+        shakeX = Math.sin(a * 95) * amp;
+        shakeY = Math.cos(a * 83) * amp * 0.6;
+      }
+    }
+    ctx.save();
+    if (shakeX || shakeY) ctx.translate(shakeX, shakeY);
+
     this.sky(state, v, dark);
     if (this.disc) {
       ctx.save();
@@ -369,8 +389,221 @@ export class Renderer {
     // The Embermoth rides above the sheet and the weather: it is a
     // light itself, small and warm, and its glow is the point of it.
     this.mothFigure(state);
+
+    // The unlit ring's name, in screen space above the stones: the
+    // rim's tilt would drag a world-space label diagonal, and a
+    // player hunting the hearth needs it level and readable.
+    if (!state.fire.lit) {
+      const fp = this.posFor(state.fire.x, state.fire.z);
+      if (fp) this.pillAt(fp.x, fp.y - 118, 'THE FIRE RING — R WITH WOOD TO RELIGHT', 'rgba(229,72,77,0.9)', 'rgb(255,238,194)', 12);
+    }
+
+    // The effect events and the play aids ride above everything:
+    // they are the game's own record of the last breath of play.
+    this.fxLayer(state, v);
+    this.playAids(state);
+    ctx.restore();
   }
 
+  // ---- effect events: the sim's own record of what just happened -----
+  // Hits, feeds, deaths, flares, raisings and dawn gifts, drawn while
+  // they are fresh. Every number and every burst is read off the event
+  // the sim pushed when the thing happened — the renderer stages
+  // nothing, and an event older than its span is simply not drawn.
+  fxLayer(state, v) {
+    const ctx = this.ctx;
+    const t = state.time;
+    // The player-hit edge pulse answers the freshest blow only.
+    let phitAge = Infinity;
+    for (const e of state.fx || []) if (e.kind === 'phit') phitAge = Math.min(phitAge, t - e.t);
+    if (phitAge < 0.5) {
+      const a = (1 - phitAge / 0.5) * 0.38;
+      const g = ctx.createRadialGradient(v.W / 2, v.H / 2, v.H * 0.34, v.W / 2, v.H / 2, v.H * 0.78);
+      g.addColorStop(0, 'rgba(229,72,77,0)');
+      g.addColorStop(1, `rgba(229,72,77,${a})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, v.W, v.H);
+    }
+    for (const e of state.fx || []) {
+      const age = t - e.t;
+      if (age < 0) continue;
+      if (e.kind === 'hit' && age < 1.15) {
+        const p = this.posFor(e.x, e.z);
+        if (!p) continue;
+        if (age < 0.2) {
+          // The impact flash: a white-hot core and six spikes.
+          ctx.save();
+          ctx.globalAlpha = 1 - age / 0.2;
+          ctx.strokeStyle = 'rgb(255,240,200)'; ctx.lineWidth = 2.4;
+          for (let k = 0; k < 6; k++) {
+            const an = k * 1.047 + e.t;
+            ctx.beginPath();
+            ctx.moveTo(p.x + Math.cos(an) * 6, p.y - 36 + Math.sin(an) * 6);
+            ctx.lineTo(p.x + Math.cos(an) * (17 + age * 60), p.y - 36 + Math.sin(an) * (17 + age * 60));
+            ctx.stroke();
+          }
+          ctx.fillStyle = 'rgb(255,246,220)';
+          ctx.beginPath(); ctx.arc(p.x, p.y - 36, 5.5, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
+        // The damage number, lifting off the struck hide.
+        ctx.save();
+        ctx.globalAlpha = age > 0.9 ? (1.15 - age) / 0.25 : 1;
+        this.pillAt(p.x, p.y - 106 - age * 30, `−${e.val} HP`, 'rgba(245,185,33,0.9)', 'rgb(255,238,194)');
+        ctx.restore();
+      } else if (e.kind === 'phit' && age < 0.9) {
+        const p = this.posFor(e.x, e.z);
+        if (!p) continue;
+        ctx.save();
+        ctx.globalAlpha = age > 0.65 ? (0.9 - age) / 0.25 : 1;
+        this.pillAt(p.x, p.y - 148 - age * 24, `−${e.val}`, 'rgba(229,72,77,0.95)', 'rgb(255,215,216)', 12);
+        ctx.restore();
+      } else if ((e.kind === 'chip' || e.kind === 'spark') && age < 0.55) {
+        // The gather's impact: wood chips off a tree, sparks off stone.
+        const p = this.posFor(e.x, e.z);
+        if (!p) continue;
+        const spark = e.kind === 'spark';
+        for (let k = 0; k < 6; k++) {
+          const an = k * 1.13 + e.t * 3;
+          const dx = Math.cos(an) * (spark ? 46 : 30) * age * (0.7 + (k % 3) * 0.2);
+          const dy = -16 - age * (spark ? 60 : 38) + age * age * (spark ? 130 : 95);
+          ctx.save();
+          ctx.translate(p.x + dx, p.y + dy);
+          ctx.rotate(an + age * 6);
+          if (spark) { ctx.fillStyle = `rgba(255,${200 - k * 8},90,${0.9 - age})`; ctx.fillRect(-3.4, -0.8, 6.8, 1.6); }
+          else { ctx.fillStyle = `rgba(146,104,58,${0.95 - age})`; ctx.fillRect(-2.6, -1.4, 5.2, 2.8); }
+          ctx.restore();
+        }
+      } else if (e.kind === 'feed' && age < 1.1) {
+        // A fed fire answers with sparks: a burst climbing the flame.
+        const p = this.posFor(e.x, e.z);
+        if (!p) continue;
+        const ph = age / 1.1;
+        for (let k = 0; k < 12; k++) {
+          const off = Math.sin(k * 2.7 + age * 4) * (3 + ph * 8);
+          ctx.fillStyle = `rgba(255,${Math.round(190 - ph * 70)},70,${(1 - ph) * 0.9})`;
+          ctx.beginPath(); ctx.arc(p.x + off, p.y - 8 - ph * (44 + (k % 4) * 8), Math.max(0.5, 1.9 - ph * 0.9), 0, Math.PI * 2); ctx.fill();
+        }
+      } else if (e.kind === 'slay' && age < 1.25 && e.c) {
+        // Death as ash: the creature's own glyph, redrawn on the
+        // scratch canvas in its own colours, rising and thinning
+        // while grey motes drift off it.
+        if (!this.ashCv) { this.ashCv = document.createElement('canvas'); this.ashCv.width = 160; this.ashCv.height = 110; }
+        const g = this.ashCv.getContext('2d');
+        g.clearRect(0, 0, 160, 110);
+        g.save(); g.translate(70, 100); this.creatureBody(g, state, e.c); g.restore();
+        const a = 1 - age / 1.25;
+        const scale = e.c.type === 'boar' ? 1.85 : e.c.type === 'wraith' ? 1.7 : 1.4;
+        this.place(e.x, e.z, (c2) => {
+          c2.save();
+          c2.globalAlpha = a * 0.85;
+          c2.drawImage(this.ashCv, -70, -100 - age * 18);
+          c2.restore();
+          for (let k = 0; k < 7; k++) {
+            const mx = Math.sin(k * 3.1 + age * 2) * (6 + age * 14);
+            c2.fillStyle = `rgba(168,164,158,${a * 0.7})`;
+            c2.beginPath(); c2.arc(mx, -20 - age * 34 - (k % 3) * 7, 1.7, 0, Math.PI * 2); c2.fill();
+          }
+        }, { scale });
+      } else if (e.kind === 'flare' && age < 0.8) {
+        // The flare's rays: a fan of white-gold light off the bearer.
+        const p = this.posFor(e.x, e.z);
+        if (!p) continue;
+        const a = 1 - age / 0.8;
+        ctx.save();
+        ctx.strokeStyle = `rgba(255,230,170,${a * 0.55})`; ctx.lineWidth = 2;
+        for (let k = 0; k < 8; k++) {
+          const an = -Math.PI * 0.85 + (k * Math.PI * 0.7) / 7;
+          const r = 26 + age * 130;
+          ctx.beginPath();
+          ctx.moveTo(p.x + Math.cos(an) * 10, p.y - 52 + Math.sin(an) * 10);
+          ctx.lineTo(p.x + Math.cos(an) * r, p.y - 52 + Math.sin(an) * r);
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if (e.kind === 'stageup' && age < 1.6) {
+        // A raised beacon stage answers with a beam: a column of gold
+        // off the new flame and a ring still spreading at its foot.
+        const p = this.posFor(state.beacon.x, state.beacon.z);
+        if (!p) continue;
+        const a = 1 - age / 1.6;
+        const topY = p.y - (28 + state.beacon.stage * 16.2) * STRUCT_SCALE;
+        const grd = ctx.createLinearGradient(0, topY - 300, 0, topY);
+        grd.addColorStop(0, 'rgba(255,205,105,0)');
+        grd.addColorStop(1, `rgba(255,205,105,${a * 0.5})`);
+        ctx.fillStyle = grd;
+        ctx.fillRect(p.x - 5, topY - 300, 10, 300);
+        ctx.strokeStyle = `rgba(255,205,105,${a * 0.7})`; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.ellipse(p.x, p.y - 4, Math.max(0.1, age * 55), Math.max(0.1, age * 16), 0, 0, Math.PI * 2); ctx.stroke();
+      } else if (e.kind === 'boon' && age < 1.2) {
+        // A dawn gift kept: a soft gold bloom round the castaway.
+        const p = this.posFor(e.x, e.z);
+        if (!p) continue;
+        const a = 1 - age / 1.2;
+        const g = ctx.createRadialGradient(p.x, p.y - 50, 2, p.x, p.y - 50, 52);
+        g.addColorStop(0, `rgba(255,220,130,${a * 0.5})`);
+        g.addColorStop(1, 'rgba(255,220,130,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(p.x - 52, p.y - 102, 104, 104);
+        for (let k = 0; k < 5; k++) {
+          ctx.fillStyle = `rgba(255,236,180,${a * 0.9})`;
+          ctx.beginPath(); ctx.arc(p.x + Math.sin(k * 2.4 + age * 3) * 16, p.y - 30 - age * 46 - (k % 2) * 9, 1.6, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
+  }
+
+  // ---- play aids: what a new player needs in the first minutes --------
+  // Live play only — the staged cameras of the dossier never see them.
+  playAids(state) {
+    if (!this.playCam) return;
+    const ctx = this.ctx;
+    const p = state.player;
+    // The gather prompt: the nearest workable node inside reach gets
+    // a gold ring and its verb, found by the same nearest-node rule
+    // the sim's gather answers to, so the prompt and the key agree.
+    let node = null, nodeD = PLAYER.interactRange;
+    for (const n of state.world.nodes) {
+      if (n.hits <= 0) continue;
+      const d = Math.hypot(n.x - p.x, n.z - p.z);
+      if (d < nodeD) { node = n; nodeD = d; }
+    }
+    if (node) {
+      const VERB = {
+        tree: 'CHOP TREE', rock: 'MINE ROCK', emberrock: 'MINE EMBER ROCK',
+        bush: 'PICK BUSH', reed: 'CUT REEDS', saltpan: 'SCRAPE SALT',
+        shroom: 'PICK GLOWCAPS', sandmound: 'DIG SAND', garden: 'PICK GARDEN',
+      };
+      this.place(node.x, node.z, (c2) => {
+        c2.strokeStyle = 'rgba(245,185,33,0.85)'; c2.lineWidth = 2;
+        c2.beginPath(); c2.ellipse(0, -2, 20, 6, 0, 0, Math.PI * 2); c2.stroke();
+      });
+      const s = this.posFor(node.x, node.z);
+      if (s) {
+        let text = `E — ${VERB[node.kind] || 'GATHER'}`;
+        // Swing pips off the node's own wounds: hits taken against
+        // hits it stands, quartered — the work left, at a glance.
+        if (node.maxHits > 1) {
+          const f = Math.round((1 - node.hits / node.maxHits) * 4);
+          text += ` ${'●'.repeat(f)}${'○'.repeat(4 - f)}`;
+        }
+        this.pillAt(s.x, s.y - 118, text, 'rgba(245,185,33,0.9)', 'rgb(255,238,194)', 12);
+      }
+    }
+    // The darkness warning: while the deep dark drains him, it says
+    // so — in words, over his head, pulsing with the drain itself.
+    if (state.phase === 'night' && playerDeepDark(state)) {
+      const s = this.posFor(p.x, p.z);
+      if (s) {
+        ctx.save();
+        ctx.globalAlpha = 0.78 + 0.22 * Math.sin(state.time * 6);
+        this.pillAt(s.x, s.y - 168, 'THE DARK TEARS AT YOU — GET TO A LIGHT', 'rgba(229,72,77,0.95)', 'rgb(255,225,226)', 12.5);
+        ctx.restore();
+      }
+    }
+  }
+
+  // ---- the Embermoth ---------------------------------------------------------
   // The Embermoth: the one friendly creature. It hovers at the
   // castaway's shoulder on a slow orbit read from state.time alone —
   // the same frozen state always puts it in the same place — and
@@ -661,6 +894,45 @@ export class Renderer {
     ctx.save(); ctx.rotate(-0.55); ctx.fillRect(-w / 2, -3.2, w, 6.4); ctx.restore();
   }
 
+  // A text pill in the panel grammar — deep navy field, a coloured
+  // rim, cream words — drawn at a screen point. The moth's label, the
+  // damage numbers and the play prompts all speak this one dialect.
+  pillAt(x, y, text, border, col, size = 13) {
+    const ctx = this.ctx;
+    ctx.font = `900 ${size}px system-ui, sans-serif`;
+    const w = ctx.measureText(text).width + 20;
+    ctx.fillStyle = 'rgba(5,8,20,0.92)';
+    ctx.beginPath(); ctx.roundRect(x - w / 2, y - size * 0.85, w, size * 1.7, 4); ctx.fill();
+    ctx.strokeStyle = border; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(x - w / 2, y - size * 0.85, w, size * 1.7, 4); ctx.stroke();
+    ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, x, y + 0.5);
+  }
+
+  // Embers off a flame, in local pixels: a dozen sparks on the rise,
+  // each on its own phase of state.time — the same frozen state grows
+  // the same plume, and in play the plume climbs and renews itself.
+  embers(ctx, t, n = 12, h = 52) {
+    for (let k = 0; k < n; k++) {
+      const ph = (t * 0.45 + k * 0.618) % 1;
+      const x = Math.sin(ph * 7 + k * 2.4) * 5 * ph + Math.sin(k * 12.9) * 3;
+      ctx.fillStyle = `rgba(255,${Math.round(175 - ph * 65)},60,${(1 - ph) * 0.75})`;
+      ctx.beginPath(); ctx.arc(x, -ph * h, Math.max(0.5, 1.7 - ph * 1.0), 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // Smoke wisps off the campfire, in local pixels: three soft puffs
+  // climbing and thinning on the same time law as the embers.
+  wisps(ctx, t) {
+    for (let k = 0; k < 3; k++) {
+      const ph = (t * 0.16 + k * 0.37) % 1;
+      const x = Math.sin(ph * 5 + k * 2.1) * 6 + ph * 12;
+      ctx.fillStyle = `rgba(196,196,206,${0.15 * (1 - ph)})`;
+      ctx.beginPath(); ctx.arc(x, -26 - ph * 46, 4.5 + ph * 8, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // ---- the night front: the darkness sheet --------------------------------
   // The darkness sheet, painted offscreen so the light holes can be cut
   // with destination-out without touching the world beneath. The front's
   // sector — every bearing whose shore point stands west of the front's
@@ -842,6 +1114,7 @@ export class Renderer {
     ctx.restore();
   }
 
+  // ---- weather: rain, storm and snow, drawn over the sheet ---------------
   rain(state) {
     const ctx = this.ctx;
     const v = this.view;
@@ -855,6 +1128,22 @@ export class Renderer {
       const x = rnd() * v.W, y = rnd() * v.H, len = 11 + rnd() * 9;
       ctx.moveTo(x, y);
       ctx.lineTo(x - len * 0.35, y + len);
+    }
+    ctx.stroke();
+    // Splashes where the rain lands: small ticks along the planet's
+    // near edge, seeded by the same time slice as the streaks.
+    const srnd = mulberry32(9100 + slice);
+    ctx.strokeStyle = 'rgba(205,225,255,0.34)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (let i = 0; i < 16; i++) {
+      const x = srnd() * v.W;
+      const dx = x - v.cx;
+      if (Math.abs(dx) >= v.R) continue;
+      const y = v.cy - Math.sqrt(v.R * v.R - dx * dx) + srnd() * 22;
+      if (y > v.H - 4) continue;
+      ctx.moveTo(x - 3, y); ctx.lineTo(x + 3, y);
+      ctx.moveTo(x, y - 2.4); ctx.lineTo(x, y + 0.6);
     }
     ctx.stroke();
   }
@@ -1123,7 +1412,10 @@ export class Renderer {
   structures(state, add) {
     const t = state.time;
     const flick = 1 + Math.sin(t * 7.3) * 0.12 + Math.sin(t * 13.1) * 0.07;
-    if (state.fire.lit) {
+    {
+      // The fire ring stands whether or not it burns: a circle of
+      // stones and cold logs, so the hearth can be FOUND before it
+      // is lit; while it is out, render() hangs its name over it.
       const f = state.fire;
       add(f.x, f.z, () => this.placeStruct(f.x, f.z, (ctx) => {
         ctx.fillStyle = rgb([0.5, 0.48, 0.45]);
@@ -1148,7 +1440,13 @@ export class Renderer {
           ctx.fillStyle = 'rgba(255,255,255,0.10)';
           ctx.fillRect(-w / 2, y0 - 13, w, 3.4);
         }
-        if (b.fuel > 0) this.flamePx(ctx, 0, -11 - st * 13 - 2, 15 + st * 3.2, flick);
+        if (b.fuel > 0) {
+          this.flamePx(ctx, 0, -11 - st * 13 - 2, 15 + st * 3.2, flick);
+          ctx.save();
+          ctx.translate(0, -11 - st * 13 - 12);
+          this.embers(ctx, t, 8, 38);
+          ctx.restore();
+        }
       }));
     }
     // The campfire's flame, registered AFTER the beacon on the
@@ -1163,6 +1461,13 @@ export class Renderer {
       const f = state.fire, b = state.beacon;
       add(b.x, b.z, () => this.placeStruct(f.x, f.z, (ctx) => {
         this.flamePx(ctx, 0, -4, 44, flick);
+        // The plume over the heart of the camp: embers climbing,
+        // wisps thinning above them.
+        ctx.save();
+        ctx.translate(0, -16);
+        this.embers(ctx, t);
+        this.wisps(ctx, t);
+        ctx.restore();
       }));
     }
     for (const s of state.structures) {
@@ -1266,7 +1571,13 @@ export class Renderer {
         ctx.fillStyle = rgb([0.85, 0.76, 0.54]);
         ctx.fillRect(-8, -29, 16, 10); this.out(ctx);
         this.logs(ctx, 17);
-        if (d.fuel > 0) this.flamePx(ctx, 0, -3, 22, flick);
+        if (d.fuel > 0) {
+          this.flamePx(ctx, 0, -3, 22, flick);
+          ctx.save();
+          ctx.translate(0, -10);
+          this.embers(ctx, t, 8, 36);
+          ctx.restore();
+        }
       }));
     }
     // The way cache's little fire.
@@ -1275,6 +1586,10 @@ export class Renderer {
       add(cf.x, cf.z, () => this.placeStruct(cf.x, cf.z, (ctx) => {
         this.logs(ctx, 12);
         this.flamePx(ctx, 0, -2, 17, flick);
+        ctx.save();
+        ctx.translate(0, -8);
+        this.embers(ctx, t, 6, 28);
+        ctx.restore();
       }));
     }
     for (const s of state.snares) {
@@ -1531,6 +1846,22 @@ export class Renderer {
         if (sil) ctx.drawImage(sil, -70 + 1.3, -100 - 0.8);
       }
       this.creatureBody(ctx, state, c);
+      // The flinch: a spear hit inside the last breath paints the
+      // creature's own silhouette red over its body, same pose, so
+      // the struck figure itself flashes — not a mark beside it.
+      const hitEv = (state.fx || []).find((e) => e.kind === 'hit' && e.c === c);
+      if (hitEv) {
+        const age = state.time - hitEv.t;
+        if (age >= 0 && age < 0.3) {
+          const sil = this.creatureSilhouette(state, c, 'red');
+          if (sil) {
+            ctx.save();
+            ctx.globalAlpha = (1 - age / 0.3) * 0.8;
+            ctx.drawImage(sil, -70, -100);
+            ctx.restore();
+          }
+        }
+      }
       // A charging boar stands ×2.95, not ×1.85: in the chase frame it
       // is the second subject, at the castaway's heels inside his
       // light, and at the grazing scale it reads as a dark smudge at
@@ -1545,7 +1876,7 @@ export class Renderer {
   // canvas; callers draw the canvas slipped a little toward the
   // facing side, so a thin warm edge survives around the body drawn
   // over it. Same state in, same pose out, like the lords'.
-  creatureSilhouette(state, c) {
+  creatureSilhouette(state, c, flood) {
     if (!this.creatureCv) {
       this.creatureCv = document.createElement('canvas');
       this.creatureCv.width = 160; this.creatureCv.height = 110;
@@ -1558,8 +1889,14 @@ export class Renderer {
     g.restore();
     g.globalCompositeOperation = 'source-in';
     const grad = g.createLinearGradient(0, 55, 0, 110);
-    grad.addColorStop(0, 'rgba(255,196,110,0.88)');
-    grad.addColorStop(1, 'rgba(216,138,54,0.82)');
+    if (flood === 'red') {
+      // The flinch flood: struck red, head to foot.
+      grad.addColorStop(0, 'rgba(255,70,44,0.95)');
+      grad.addColorStop(1, 'rgba(198,32,22,0.92)');
+    } else {
+      grad.addColorStop(0, 'rgba(255,196,110,0.88)');
+      grad.addColorStop(1, 'rgba(216,138,54,0.82)');
+    }
     g.fillStyle = grad;
     g.fillRect(0, 0, 160, 110);
     g.globalCompositeOperation = 'source-over';
@@ -1599,18 +1936,26 @@ export class Renderer {
     const gaitPh = state.time * CREATURES[c.type].speed * gt[0] + c.x * 1.7;
     const gaitAmp = gt[1];
     const legs = (col, xs, top, w = 3.4, side = 0) => {
-      ctx.fillStyle = rgb(col);
+      // Jointed legs: a thigh off the hip and a shin off the knee,
+      // the knee bending with the stride, on the diagonal gait —
+      // front-near and back-far step together, front-far and
+      // back-near half a cycle behind. A single peg reads as a peg,
+      // and these animals are not pegs.
+      ctx.strokeStyle = rgb(col);
+      ctx.lineWidth = w;
+      ctx.lineCap = 'round';
       for (const lx of xs) {
-        // A diagonal gait: front-near and back-far step together,
-        // front-far and back-near half a cycle behind them.
         const ang = Math.sin(gaitPh + (((lx > 0) !== (side === 1)) ? Math.PI : 0)) * 0.36 * gaitAmp;
-        if (!ang) { ctx.fillRect(lx - w / 2, top, w, -top); continue; }
-        ctx.save();
-        ctx.translate(lx, top);
-        ctx.rotate(ang);
-        ctx.fillRect(-w / 2, 0, w, -top);
-        ctx.restore();
+        const L = -top;
+        if (!ang) {
+          ctx.beginPath(); ctx.moveTo(lx, top); ctx.lineTo(lx, 0); ctx.stroke();
+          continue;
+        }
+        const kx = lx + Math.sin(ang) * L * 0.55, ky = top + Math.cos(ang) * L * 0.55;
+        const fx2 = kx + Math.sin(ang * 0.45) * L * 0.45, fy2 = ky + Math.cos(ang * 0.45) * L * 0.45;
+        ctx.beginPath(); ctx.moveTo(lx, top); ctx.lineTo(kx, ky); ctx.lineTo(fx2, fy2); ctx.stroke();
       }
+      ctx.lineCap = 'butt';
     };
     if (c.type === 'wolf') {
       const col = c.state === 'charge' ? [0.16, 0.15, 0.18] : [0.23, 0.23, 0.27];
@@ -1625,6 +1970,7 @@ export class Renderer {
       ctx.fillStyle = rgb(col);
       ctx.beginPath(); ctx.moveTo(19, -27.5); ctx.lineTo(27.5, -24.5); ctx.lineTo(19.5, -21.5); ctx.closePath(); ctx.fill(); this.out(ctx); // snout
       ctx.fillStyle = rgb(shade(col, 0.8));
+      ctx.beginPath(); ctx.moveTo(7.5, -28.5); ctx.lineTo(9.5, -34); ctx.lineTo(12, -28); ctx.closePath(); ctx.fill(); // far ear
       ctx.beginPath(); ctx.moveTo(12.5, -29); ctx.lineTo(15.5, -35); ctx.lineTo(17.5, -28.5); ctx.closePath(); ctx.fill(); // ear
       eye(18.5, -26, c.state === 'charge' ? '#ff2a18' : '#ffb62e', 1.7);
     } else if (c.type === 'boar') {
@@ -1632,6 +1978,9 @@ export class Renderer {
       legs(shade(col, 0.72), [-12, 10], -13, 3.8, 0);
       legs(col, [-6, 15], -13, 3.8, 1);
       ell(0, -18.5, 16.5, 10.5, col);
+      // The curled tail, tight against the rump.
+      ctx.strokeStyle = INK; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.arc(-18, -25, 2.8, 0.6, 4.6); ctx.stroke();
       ctx.fillStyle = rgb(shade(col, 1.5));
       ctx.beginPath(); ctx.ellipse(-2, -23.5, 12.5, 4.8, 0, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = rgb(shade(col, 0.7)); ctx.lineWidth = 2.2; // bristle ridge
@@ -1875,6 +2224,10 @@ export class Renderer {
       ctx.beginPath(); ctx.moveTo(-1, -44); ctx.lineTo(-9 + 4.5 * s, -22); ctx.lineTo(-11 + 8 * s, -1); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(1, -44); ctx.lineTo(8 - 4.5 * s, -24); ctx.lineTo(13 - 8 * s, -2); ctx.stroke();
       ctx.lineCap = 'butt';
+      // Boots: a dark tick at each foot's end, so the stride lands.
+      ctx.fillStyle = 'rgba(6,9,18,0.85)';
+      ctx.fillRect(-15 + 8 * s, -3.4, 8.4, 3.2);
+      ctx.fillRect(9 - 8 * s, -4.4, 8.4, 3.2);
       ctx.save();
       ctx.translate(0, -breath); // everything above the legs breathes
       if (p.hidepack) { // the hide pack, behind the back
@@ -1894,9 +2247,12 @@ export class Renderer {
       ctx.closePath(); ctx.fill();
       ctx.fillStyle = 'rgb(246,198,92)'; // belt
       ctx.fillRect(-10.5, -47.5, 21, 3.6);
-      // Spear arm, forward: sleeve, hand, the long shaft and steel tip.
+      // Spear arm, forward and jointed: an upper arm off the
+      // shoulder, a forearm off the elbow, the long shaft and tip.
       ctx.strokeStyle = 'rgb(196,80,24)'; ctx.lineWidth = 5.4; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(6, -70); ctx.lineTo(17, -56); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(6, -70); ctx.lineTo(12.5, -63); ctx.stroke();
+      ctx.lineWidth = 4.4;
+      ctx.beginPath(); ctx.moveTo(12.5, -63); ctx.lineTo(18.5, -55.5); ctx.stroke();
       ctx.lineCap = 'butt';
       if (p.spear || p.emberspear || p.dagger) {
         const long = !(p.dagger && !p.spear && !p.emberspear);
@@ -1905,6 +2261,13 @@ export class Renderer {
         ctx.fillStyle = p.emberspear ? 'rgb(255,120,30)' : 'rgb(205,208,214)';
         const tx = long ? 33 : 26, ty = long ? -90 : -74;
         ctx.beginPath(); ctx.moveTo(tx - 3.4, ty + 6); ctx.lineTo(tx + 3.4, ty + 6); ctx.lineTo(tx + (long ? 3.4 : 2.4), ty - 7); ctx.closePath(); ctx.fill();
+      }
+      // Hands: one at the arm's end, and — with a spear carried — a
+      // second closed on the shaft ahead of it.
+      ctx.fillStyle = 'rgb(232,186,140)';
+      ctx.beginPath(); ctx.arc(18.5, -55.5, 2.7, 0, Math.PI * 2); ctx.fill();
+      if (p.spear || p.emberspear) {
+        ctx.beginPath(); ctx.arc(17, -59.5, 2.5, 0, Math.PI * 2); ctx.fill();
       }
       // Lantern arm, back: the cage and its warm heart. The arm
       // trails the stride (sway), so the light swings as he walks.
@@ -2058,6 +2421,12 @@ export class Renderer {
     ctx.bezierCurveTo(-10, -137, -21, -146, -22, -158);
     ctx.bezierCurveTo(-23, -176, -16, -194, 0, -196);
     ctx.fill(); this.out(ctx);
+    // Feather seams down the body's length: three faint arcs, the
+    // only surface the dark body admits to having.
+    ctx.strokeStyle = 'rgba(240,200,90,0.13)'; ctx.lineWidth = 1.6;
+    for (const sy of [-180, -166, -152]) {
+      ctx.beginPath(); ctx.ellipse(0, sy, 17, 6, 0, 0.5, Math.PI - 0.5); ctx.stroke();
+    }
     // The long neck: it rises out of the shoulders and leans toward
     // the camp, and the mask hangs at its end. Walking, the neck and
     // mask sway a little with the stride (s), lagging the feet.
@@ -2093,6 +2462,10 @@ export class Renderer {
     ctx.beginPath();
     ctx.moveTo(-33, 0); ctx.lineTo(33, 0); ctx.lineTo(11, -148); ctx.lineTo(-12, -152);
     ctx.closePath(); ctx.fill(); this.out(ctx);
+    // Robe folds: two faint falls of cloth down the robe's front.
+    ctx.strokeStyle = 'rgba(240,200,90,0.10)'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(-6, -140); ctx.quadraticCurveTo(-8, -70, -5, -8); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(7, -140); ctx.quadraticCurveTo(9, -70, 6, -8); ctx.stroke();
     ctx.fillStyle = 'rgba(240,200,90,0.65)';
     ctx.fillRect(-33, -4.4, 66, 4.4); // hem trim
     ctx.fillStyle = 'rgb(15,15,22)'; // the neck the hood rides on
@@ -2127,6 +2500,10 @@ export class Renderer {
       ctx.beginPath(); ctx.ellipse(sg * 44, 0, 62, 29, 0, 0, Math.PI * 2); ctx.fill(); this.out(ctx);
       ctx.fillStyle = 'rgba(160,150,170,0.16)';
       ctx.beginPath(); ctx.ellipse(sg * 40, -5, 40, 17, 0, 0, Math.PI * 2); ctx.fill();
+      // Wing veins: two pale ribs off the body's edge.
+      ctx.strokeStyle = 'rgba(216,200,230,0.20)'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(sg * 6, -8); ctx.lineTo(sg * 62, -16); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(sg * 6, 2); ctx.lineTo(sg * 58, 8); ctx.stroke();
       ctx.fillStyle = 'rgb(255,120,30)'; // eye spot
       ctx.beginPath(); ctx.arc(sg * 52, -3, 8.4, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = 'rgb(30,16,8)';
@@ -2162,6 +2539,10 @@ export class Renderer {
     ctx.moveTo(-31, 0); ctx.lineTo(31, 0); ctx.lineTo(16, -156); ctx.lineTo(-16, -156);
     ctx.closePath(); ctx.fill();
     ctx.strokeStyle = 'rgba(240,200,90,0.55)'; ctx.lineWidth = 2; ctx.stroke();
+    // Robe folds, as the Shepherd's: two faint falls of cloth.
+    ctx.strokeStyle = 'rgba(240,200,90,0.10)'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(-7, -148); ctx.quadraticCurveTo(-9, -76, -6, -8); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(8, -148); ctx.quadraticCurveTo(10, -76, 7, -8); ctx.stroke();
     ctx.fillStyle = 'rgb(26,24,31)'; // the neck the face rides on
     ctx.fillRect(-4.5, -174, 9, 20);
     ctx.fillStyle = 'rgb(233,228,216)'; // pale face
