@@ -1,7 +1,8 @@
-// Simulation for EMBER ISLE v3: the whole game as pure state + a fixed step.
+// Simulation for EMBER ISLE v4: the whole game as pure state + a fixed step.
 // No Math.random, no wall clock, no DOM in here — the same seed and the same
 // inputs always replay the same twelve nights. The scripted screenshots and
-// the autopilot both drive the game through these exact functions.
+// the autopilot both drive the game through these exact functions. The engine
+// was carried from v3 and extended for v4; its fixed step never changed.
 import {
   WORLD, CLOCK, PLAYER, STATS, GATHER, RECIPES, BEACON_COSTS, BEACON, CRAFT,
   WEATHER, NIGHTS, CREATURES, LORDS, LORD_BY_NIGHT, FEATS, BOONS, FOODS,
@@ -1399,8 +1400,8 @@ export function stepGame(state, input, dt) {
   // A dawn boon is chosen the moment the input names one.
   if (input.boon !== undefined && input.boon !== null) chooseBoon(state, input.boon);
 
-  // Movement (same two schemes as v2: screen-relative for humans, facing
-  // for the autopilot). Zone mud and boons bend the speeds.
+  // Movement (two schemes: screen-relative for humans, facing for the
+  // autopilot). Zone mud and boons bend the speeds.
   let mx = 0, mz = 0;
   if (input.moveX !== undefined || input.moveZ !== undefined) {
     mx = input.moveX || 0;

@@ -1,14 +1,14 @@
-// Input for EMBER ISLE v3: keyboard + mouse + touch, all feeding one input
+// Input for EMBER ISLE v4: keyboard + mouse + touch, all feeding one input
 // object the simulation consumes each fixed step. Edge actions (gather, eat,
 // craft, ...) are queued and cleared by the main loop after each step, so one
 // keypress is exactly one action.
 //
-// The presentation is 2.5D: the camera holds one fixed oblique angle and
-// never rotates, so movement is SCREEN-relative — W walks up-screen (north),
-// S down-screen, A/D strafe. The held keys are folded into input.moveX/moveZ
-// (a world-space direction) and the simulation turns the castaway to face
-// the way they walk. The mouse never turns the world: dragging pans the
-// camera's focus a few metres (clamped), and clicks drive the craft bar.
+// The presentation is flat 2D: a side view of the tiny planet, the camera
+// following the castaway round the rim — so movement is SCREEN-relative.
+// The held keys are folded into input.moveX/moveZ (a world-space direction)
+// and the simulation turns the castaway to face the way they walk. The
+// mouse never turns the world: dragging pans the camera's focus a few
+// metres (clamped), and clicks drive the craft bar.
 //
 // Keys: E gather · Q eat · F thrust · R feed (the fire, or the beacon when
 // you stand on it) · X flare · B bandage · V waterskin · G salve ·
@@ -20,7 +20,7 @@ export function createInput() {
   return {
     forward: false, back: false, left: false, right: false, sprint: false,
     turn: 0, // autopilot-only (the dossier pilot steers by facing)
-    moveX: 0, moveZ: 0, // human 2.5D movement vector (world space)
+    moveX: 0, moveZ: 0, // human screen-relative movement vector (world space)
     panX: 0, panZ: 0, // human camera pan, metres, clamped in bindInput
     gather: false, eat: false, thrust: false, feed: false,
     feedBeacon: false, flare: false, bandage: false, waterskin: false,

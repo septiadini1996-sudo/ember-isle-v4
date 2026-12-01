@@ -1,4 +1,4 @@
-// World generation for EMBER ISLE v3: one deterministic island, seed 7.
+// World generation for EMBER ISLE v4: one deterministic island, seed 7.
 // Terrain height, the eight zones, and every harvest node (192 in all:
 // 74 trees, 30 rocks, 12 ember rocks, 26 bushes, 18 reed beds, 10 salt
 // pans, 12 glowcap rings, 10 sand mounds) are placed here and nowhere

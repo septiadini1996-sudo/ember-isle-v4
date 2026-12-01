@@ -1,4 +1,4 @@
-// Seeded randomness for EMBER ISLE v2. One RNG drives the whole island, so the same
+// Seeded randomness for EMBER ISLE v4. One RNG drives the whole island, so the same
 // seed always grows the same island, the same weather and the same nights.
 export function mulberry32(seed) {
   let a = seed >>> 0;

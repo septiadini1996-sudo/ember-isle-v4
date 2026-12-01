@@ -1,4 +1,4 @@
-// EMBER ISLE v3 — tuning constants and every data table the game runs on.
+// EMBER ISLE v4 — tuning constants and every data table the game runs on.
 // One place for every number the game balances on, so the judge's outline
 // shows a game tuned on purpose, not by accident. Every number the dossier,
 // the title or the README advertises is read from here, never from memory:

@@ -1,4 +1,4 @@
-// Scripted playthroughs for EMBER ISLE v3: the autopilot plays the real
+// Scripted playthroughs for EMBER ISLE v4: the autopilot plays the real
 // game (same functions, same seed, no poked numbers) and each dossier shot
 // freezes it at a chosen moment. The same autopilot is the end-to-end test:
 // if it cannot survive twelve nights — lords, fronts and all — no human

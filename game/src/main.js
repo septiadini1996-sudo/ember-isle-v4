@@ -43,7 +43,8 @@ async function boot() {
     return;
   }
 
-  // Play mode (flat 2D: a top-down camera that follows by translation).
+  // Play mode (flat 2D: the side-view tiny-planet camera follows the
+  // castaway round the rim).
   const state = createGame(7);
   renderer.buildStatic(state.world);
   window.__game = state;

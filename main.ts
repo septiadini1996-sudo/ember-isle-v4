@@ -1,4 +1,4 @@
-// EMBER ISLE v3 — the program that hands the entry in (Node 22, standard
+// EMBER ISLE v4 — the program that hands the entry in (Node 22, standard
 // library only). It copies game/ and screenshots/ from beside this file to
 // /output and writes /output/dossier.json with the kit's vendored library.
 // Outside the grader, MAKEFUN_OUTPUT_DIR stands in for /output:
