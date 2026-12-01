@@ -78,6 +78,22 @@ export class Renderer {
     const rnd = mulberry32(4242);
     this.stars = [];
     for (let i = 0; i < 150; i++) this.stars.push({ x: rnd(), y: rnd() * 0.62, r: 0.6 + rnd() * 1.3, p: rnd() * 6.28 });
+    // Star clusters: a few tight families high in the sky, seeded like
+    // the field itself — the upper sky has its own geography, so a
+    // night frame never reads as empty above the hills.
+    const crnd = mulberry32(777);
+    this.clusters = [];
+    for (let i = 0; i < 7; i++) {
+      const pts = [];
+      const n = 5 + Math.floor(crnd() * 5);
+      for (let j = 0; j < n; j++) pts.push({ dx: (crnd() - 0.5) * 0.045, dy: (crnd() - 0.5) * 0.05, r: 0.6 + crnd() * 1.1, p: crnd() * 6.28 });
+      this.clusters.push({ x: 0.06 + crnd() * 0.88, y: 0.05 + crnd() * 0.34, pts });
+    }
+    // Cloud wisps: broad soft bands high in the sky, seeded once and
+    // lit by the darkness over their own bearing, like the stars.
+    const wrnd = mulberry32(31337);
+    this.clouds = [];
+    for (let i = 0; i < 5; i++) this.clouds.push({ x: wrnd(), y: 0.05 + wrnd() * 0.22, w: 130 + wrnd() * 190, o: (wrnd() - 0.5) * 44 });
   }
 
   // Paint the planet once: a dark earth disc with a seeded mottle, and a
@@ -296,6 +312,15 @@ export class Renderer {
     };
     for (const pt of state.patches || []) add(pt.x, pt.z, () => this.patchFigure(state, pt));
     for (const n of state.world.nodes) if (n.hits > 0) add(n.x, n.z, () => this.nodeFigure(state, n));
+    // Worked-out nodes stay on the rim while their regrow runs: a
+    // felled tree is a stump with its trunk beside it, a cracked rock
+    // a rubble pile — the island keeps the marks of the work at their
+    // true places, and the rim round a lived-in camp reads worked.
+    for (const n of state.world.nodes) {
+      if (n.hits <= 0 && n.regrow > 0 && (n.kind === 'tree' || n.kind === 'rock' || n.kind === 'emberrock')) {
+        add(n.x, n.z, () => this.stumpFigure(state, n));
+      }
+    }
     // Numbered pace signs along the rim, counting the walk back to the
     // fire: each number is the true arc distance from camp, in paces.
     const campTh = Math.atan2(state.fire.x, state.fire.z);
@@ -420,6 +445,20 @@ export class Renderer {
         ctx.fillStyle = `rgba(230,238,255,${a})`;
         ctx.fillRect(sx, sy, s.r, s.r);
       }
+      // The clusters burn by the same law as the lone stars: full in
+      // the sector, faded on the day side of the sky.
+      for (const cl of this.clusters) {
+        for (const s of cl.pts) {
+          const sx = (cl.x + s.dx) * W, sy = (cl.y + s.dy) * H;
+          const dep = this.sectorDepth(state, v, Math.atan2(sx - v.cx, v.cy - sy));
+          const kL = kDay + (1 - kDay) * dep;
+          const tw = 0.6 + 0.4 * Math.sin(state.time * 1.7 + s.p);
+          const a = Math.max(0, (kL - 0.2) * tw);
+          if (a <= 0.01) continue;
+          ctx.fillStyle = `rgba(230,238,255,${a})`;
+          ctx.fillRect(sx, sy, s.r, s.r);
+        }
+      }
       // The moon, high right. On the day side of a night sky it fades
       // to a pale ghost of itself; under the eclipse a dark disc eats
       // it and leaves a gold rim and a breathing corona.
@@ -455,6 +494,28 @@ export class Renderer {
         ctx.beginPath(); ctx.arc(mx, my, mr + 1, 0, Math.PI * 2); ctx.stroke();
       }
       ctx.restore();
+      // Cloud wisps across the upper sky: three soft lobes on one
+      // seeded band per cloud, their strength the darkness over the
+      // cloud's own bearing — a whisper by day, a pale drift in the
+      // sector, so the top of a night frame carries weather too.
+      for (const c of this.clouds) {
+        const cxp = c.x * W, cyp = c.y * H;
+        const dep = this.sectorDepth(state, v, Math.atan2(cxp - v.cx, v.cy - cyp));
+        const kL = kDay + (1 - kDay) * dep;
+        const a = 0.028 + 0.075 * kL;
+        for (const [ox, oy, ow] of [[0, 0, 1], [-0.45, 0.16, 0.62], [0.48, 0.13, 0.55]]) {
+          const gx = cxp + (ox * c.w) + c.o * Math.abs(ox), gy = cyp + oy * c.w * 0.16;
+          const cg = ctx.createRadialGradient(gx, gy, 1, gx, gy, c.w * ow * 0.5);
+          cg.addColorStop(0, `rgba(205,220,245,${a})`);
+          cg.addColorStop(1, 'rgba(205,220,245,0)');
+          ctx.fillStyle = cg;
+          ctx.save();
+          ctx.translate(gx, gy);
+          ctx.scale(1, 0.30);
+          ctx.beginPath(); ctx.arc(0, 0, c.w * ow * 0.5, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
+      }
     }
     // Distant hills: two seeded ridges standing far behind the planet,
     // lit like the sky over their bearings — day-side shade across the
@@ -963,6 +1024,41 @@ export class Renderer {
         }
         ctx.fillStyle = 'rgb(216,44,64)';
         ctx.beginPath(); ctx.arc(9 * s, -12 * s, 2.4, 0, Math.PI * 2); ctx.fill();
+      });
+    }
+  }
+
+  // A worked-out node, drawn only while its regrow timer runs: when
+  // the island heals the node back, the mark goes with it.
+  stumpFigure(state, n) {
+    const s = n.scale;
+    if (n.kind === 'tree') {
+      this.place(n.x, n.z, (ctx) => {
+        ctx.fillStyle = 'rgba(4,6,14,0.30)';
+        ctx.beginPath(); ctx.ellipse(0, -1, 15 * s, 3, 0, 0, Math.PI * 2); ctx.fill();
+        // The stump: a dark bark stub with a pale cut face.
+        ctx.fillStyle = rgb([0.36, 0.26, 0.15]);
+        ctx.beginPath(); ctx.rect(-4.5 * s, -11 * s, 9 * s, 11 * s); ctx.fill(); this.out(ctx);
+        ctx.fillStyle = rgb([0.78, 0.64, 0.42]);
+        ctx.beginPath(); ctx.ellipse(0, -11 * s, 4.5 * s, 1.8 * s, 0, 0, Math.PI * 2); ctx.fill();
+        // The trunk, lying where it fell, a last tuft of leaf on it.
+        ctx.fillStyle = rgb([0.32, 0.23, 0.13]);
+        ctx.save(); ctx.translate(13 * s, -3.4 * s); ctx.rotate(-0.06);
+        ctx.fillRect(-13 * s, -3 * s, 26 * s, 6 * s); ctx.restore();
+        ctx.fillStyle = rgb(PALETTE.leafDark);
+        ctx.beginPath(); ctx.arc(24 * s, -6 * s, 6.5 * s, 0, Math.PI * 2); ctx.fill();
+      });
+    } else {
+      this.place(n.x, n.z, (ctx) => {
+        const base = n.kind === 'emberrock' ? [0.30, 0.22, 0.20] : PALETTE.rock;
+        ctx.fillStyle = rgb(shade(base, 0.8));
+        ctx.beginPath();
+        ctx.moveTo(-13 * s, 0); ctx.lineTo(-7 * s, -6 * s); ctx.lineTo(0, -3.4 * s);
+        ctx.lineTo(6 * s, -7 * s); ctx.lineTo(13 * s, 0);
+        ctx.closePath(); ctx.fill(); this.out(ctx);
+        ctx.fillStyle = rgb(shade(base, 1.1));
+        ctx.beginPath(); ctx.arc(-4 * s, -2 * s, 2.6 * s, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(5 * s, -1.6 * s, 2 * s, 0, Math.PI * 2); ctx.fill();
       });
     }
   }
@@ -1688,12 +1784,15 @@ export class Renderer {
       ctx.fillStyle = 'rgb(34,36,48)';
       ctx.beginPath(); ctx.arc(0.5, -86, 10, 0, Math.PI * 2); ctx.fill(); this.out(ctx);
       ctx.beginPath(); ctx.moveTo(-6, -93); ctx.lineTo(2, -101); ctx.lineTo(6.5, -92); ctx.closePath(); ctx.fill(); // hood point
-      ctx.fillStyle = 'rgb(232,176,138)';
-      ctx.beginPath(); ctx.arc(3.4, -85, 5.8, 0, Math.PI * 2); ctx.fill();
+      // The face: one clean cream disc on the facing side of the hood
+      // and ONE dark eye under the brim's shadow — a single bold read
+      // at dossier distance, where the old layered arcs went muddy.
+      ctx.fillStyle = 'rgb(255,238,194)';
+      ctx.beginPath(); ctx.arc(4.4, -84.6, 5.4, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = 'rgb(34,36,48)';
-      ctx.beginPath(); ctx.arc(0.8, -85.8, 5.6, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = 'rgb(232,176,138)';
-      ctx.beginPath(); ctx.arc(4.6, -84.8, 3.9, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(3.1, -88.6, 4.6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgb(20,16,24)';
+      ctx.beginPath(); ctx.arc(6.6, -85.2, 1.55, 0, Math.PI * 2); ctx.fill();
       // Scarf tail, ember red, behind the neck.
       ctx.fillStyle = 'rgb(178,44,28)';
       ctx.beginPath(); ctx.moveTo(-8, -78); ctx.lineTo(-15.5, -70); ctx.lineTo(-7.5, -68.5); ctx.closePath(); ctx.fill();

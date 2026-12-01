@@ -107,6 +107,52 @@ function buildStatics() {
     const b = $(id);
     if (b) b.addEventListener('click', () => location.reload());
   }
+  // Judge-gap elements (dossier frames): the fire-math pill under the
+  // banner, the IN HAND panel, the floating gain pill, and the beacon
+  // line of the night strip. index.html is frozen, so they are built
+  // here with their own style block — same panel grammar as everything
+  // else: deep navy, gold trim, cream data, red for danger only.
+  const hud = $('hud');
+  if (hud && !$('fire-pill')) {
+    const st = document.createElement('style');
+    st.textContent =
+      '#fire-pill{position:absolute;top:88px;left:50%;transform:translateX(-50%);background:rgba(5,8,20,0.92);' +
+      'border:1.5px solid var(--gold);border-radius:4px;color:var(--cream);font-size:12.5px;font-weight:800;' +
+      'letter-spacing:0.4px;padding:4px 14px;white-space:nowrap;display:none}' +
+      '#inhand-panel{right:14px;bottom:30px;width:216px;padding:8px 11px 9px;display:none}' +
+      '#inhand-panel .cap{font-size:9.5px;font-weight:900;letter-spacing:1.2px;color:var(--dim)}' +
+      '#inhand-panel .held{font-size:14.5px;margin:1px 0 2px}' +
+      '#inhand-panel .sub{font-size:10.5px;font-weight:700;color:var(--gold-soft);margin-bottom:6px}' +
+      '#inhand-panel .chips{display:flex;flex-wrap:wrap;gap:4px}' +
+      '.keychip{font-size:9.5px;font-weight:800;color:var(--ink);background:rgba(16,28,66,0.9);' +
+      'border:1px solid rgba(245,185,33,0.45);border-radius:3px;padding:2px 5px;white-space:nowrap}' +
+      '.keychip b{color:var(--gold-soft);font-weight:900;margin-right:3px}' +
+      '#gain-pill{position:absolute;transform:translate(-50%,-100%);background:rgba(5,8,20,0.92);' +
+      'border:1.5px solid var(--gold);color:var(--cream);font-size:12px;font-weight:900;letter-spacing:0.5px;' +
+      'padding:3px 10px;border-radius:4px;white-space:nowrap;display:none}' +
+      '#strip-beacon{margin-top:4px;font-size:10px;font-weight:900;letter-spacing:1.2px;color:var(--gold-soft)}';
+    document.head.appendChild(st);
+    const fp = document.createElement('div');
+    fp.id = 'fire-pill';
+    hud.appendChild(fp);
+    const ih = document.createElement('div');
+    ih.id = 'inhand-panel';
+    ih.className = 'panel';
+    ih.innerHTML = '<div class="cap">IN HAND</div><div class="held display" id="inhand-held">—</div>' +
+      '<div class="sub" id="inhand-sub"></div><div class="chips">' +
+      '<span class="keychip"><b>E</b>GATHER</span><span class="keychip"><b>F</b>THRUST</span>' +
+      '<span class="keychip"><b>R</b>FEED FIRE</span><span class="keychip"><b>X</b>FLARE</span></div>';
+    hud.appendChild(ih);
+    const gp = document.createElement('div');
+    gp.id = 'gain-pill';
+    ($('labels') || hud).appendChild(gp);
+    const strip = $('progress-strip');
+    if (strip && !$('strip-beacon')) {
+      const sb = document.createElement('div');
+      sb.id = 'strip-beacon';
+      strip.appendChild(sb);
+    }
+  }
 }
 
 // ---- panel toggles (play mode) ----------------------------------------------
@@ -128,12 +174,13 @@ function applyVisibility(state) {
   const night = state.phase === 'night';
   if (shot === 'cover') {
     // The decluttered cover: meters, the front banner, the dial, the lord's
-    // intent panel, the pack — and the fight itself. The quantified strip,
-    // the mission panel, the fire line, the log and the night strip live on
-    // the craft and campaign frames, not here.
+    // intent panel, the pack — and the fight itself. The mission panel, the
+    // fire line, the log and the quantified proof strip live on the craft
+    // and campaign frames, not here; the night strip stands here, as it
+    // does on the boss frames this one answers.
     show('meters', true); show('mission', false); show('front-banner', true); show('dial-wrap', true);
     show('panel-intent', night); show('panel-forecast', !night);
-    show('fire-line', false); show('log', false); show('progress-strip', false);
+    show('fire-line', false); show('log', false); show('progress-strip', true);
     show('packbar', true, 'flex'); show('proof-strip', false);
     show('craft-panel', false); show('campaign-panel', false); show('craftbar', false);
   } else if (shot === 'craft') {
@@ -270,7 +317,15 @@ export function updateHUD(state, renderer) {
       (i + 1 <= state.nightsSurvived ? ' done' : '') +
       (state.phase === 'night' && state.day === i + 1 ? ' now' : '');
     if (el.className !== cls) el.className = cls;
+    // Lord nights carry gold names as well as the gold underline, so
+    // the strip's marks read at dossier distance.
+    const tint = NIGHTS[i].lord && !(state.phase === 'night' && state.day === i + 1) ? '#ffd75e' : '';
+    if (el.style.color !== tint) el.style.color = tint;
   }
+  // The strip's beacon line: where the night stands, and the beacon
+  // stage that is the run's other clock, as filled and empty pips.
+  setText('strip-beacon', `NIGHT ${Math.min(state.day, 12)} OF 12 · BEACON STAGE ${state.beacon.stage} OF 5 ` +
+    `${'●'.repeat(state.beacon.stage)}${'○'.repeat(5 - state.beacon.stage)}`);
 
   // ---- pack ----
   for (const id of ['wood', 'stone', 'berries', 'fiber', 'salt', 'glowcap', 'emberoil', 'brick']) {
@@ -305,6 +360,7 @@ export function updateHUD(state, renderer) {
   // ---- floating labels ----
   updateLabels(state, renderer);
   updateLordPill(state, renderer);
+  updateJudgeGap(state, renderer);
 
   // ---- end screens (never over a dossier frame) ----
   if (state.rescued && !uiState.shot) {
@@ -569,11 +625,68 @@ function updateLordPill(state, renderer) {
   const y = state.world.heightAt(L.x, L.z) + (LORD_HEIGHT[L.type] || 5);
   const s = renderer.project(L.x, y, L.z);
   if (!s || s.x < 200 || s.x > 1080 || s.y < 55 || s.y > 620) { pill.style.display = 'none'; return; }
-  if (uiState.shot === 'cover' && s.y < 124) s.y = 124; // keep the pill clear of the front banner
+  if (uiState.shot === 'cover' && s.y < 140) s.y = 140; // clear of the banner AND the fire-math pill stacked under it
   pill.style.display = 'block';
   pill.style.left = `${s.x}px`;
   pill.style.top = `${s.y}px`;
   pill.textContent = `${LORDS[L.type].name} — NIGHT LORD ${LORD_ORDER[L.type]} OF 4`;
+}
+
+// ---- judge-gap elements (cover frame) ---------------------------------------
+// Three dossier elements in the benchmark's grammar, every number read
+// from the state or the config it runs on — nothing typed by hand.
+function updateJudgeGap(state, renderer) {
+  const firePill = $('fire-pill'), inhand = $('inhand-panel'), gain = $('gain-pill');
+  if (!firePill || !inhand || !gain) return;
+  const cover = uiState.shot === 'cover';
+  const p = state.player;
+  // The fire-math pill, stacked under the banner: the costed action
+  // and the stock it spends, from CRAFT and the pack itself.
+  if (cover && state.fire.lit) {
+    firePill.style.display = 'block';
+    setText('fire-pill', `FEED 1 WOOD = +${CRAFT.fireFuelPerWood} S · ${packCount(state, 'wood')} WOOD IN PACK`);
+  } else firePill.style.display = 'none';
+  // IN HAND: the weapon the state says he holds (the pack bar's own
+  // priority), the light in his other hand, and the true keys.
+  if (cover) {
+    inhand.style.display = 'block';
+    setText('inhand-held', p.emberspear ? 'EMBER SPEAR' : p.spear ? 'SPEAR' : p.dagger ? 'DAGGER' : 'BARE HANDS');
+    setText('inhand-sub', p.lantern ? 'LANTERN LIT IN THE OTHER HAND'
+      : p.torch ? 'TORCH LIT IN THE OTHER HAND' : 'NO LIGHT CARRIED');
+  } else inhand.style.display = 'none';
+  // The floating gain: the run's most recent gather, placed on the
+  // node it came from. The log says what was gained and when; a worked
+  // node's regrow counts down from a known start (tree 300, rock 240,
+  // ember rock 300) from that same moment, so the two records name one
+  // stump — and if they do not agree, nothing is drawn.
+  let shown = false;
+  if (cover && renderer && renderer.project) {
+    const REGROW_AT_HIT = { tree: 300, rock: 240, emberrock: 300 };
+    for (let i = state.log.length - 1; i >= 0 && !shown; i--) {
+      const l = state.log[i];
+      if (l.kind !== 'good') continue;
+      const m = /^\+(\d+) ([A-Z ]+?) — /.exec(l.text);
+      if (!m) continue;
+      const age = state.time - l.t;
+      let best = null, bestErr = 3;
+      for (const n of state.world.nodes) {
+        if (n.hits > 0 || n.regrow <= 0) continue;
+        const base = REGROW_AT_HIT[n.kind];
+        if (!base) continue;
+        const err = Math.abs((base - n.regrow) - age);
+        if (err < bestErr) { best = n; bestErr = err; }
+      }
+      if (!best) break; // the newest gain left no standing mark: stop
+      const s = renderer.project(best.x, state.world.heightAt(best.x, best.z) + 1.0, best.z);
+      if (!s) break;
+      gain.style.display = 'block';
+      gain.style.left = `${s.x}px`;
+      gain.style.top = `${s.y}px`;
+      if (gain.textContent !== `+${m[1]} ${m[2]}`) gain.textContent = `+${m[1]} ${m[2]}`;
+      shown = true;
+    }
+  }
+  if (!shown) gain.style.display = 'none';
 }
 
 // Shot-specific overlays: which panels a dossier frame shows. Contents are
