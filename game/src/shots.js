@@ -446,7 +446,7 @@ export function makeShot(name) {
       s.lord.x >= s.fire.x + 5 && Math.hypot(s.lord.x - s.fire.x, s.lord.z - s.fire.z) <= 13);
     if (!r.done) throw new Error(`cover drive failed (dead=${state.dead} rescued=${state.rescued} day=${state.day} phase=${state.phase})`);
     state.toast = '';
-    return { state, cam: { eye: [6, 6, 37], target: [2, 2.5, 25] }, overlay: 'cover' };
+    return { state, cam: { eye: [6, 6, 37], target: [2.5, 2.5, 25.2], zoom: 1.66, rim: 0.66 }, overlay: 'cover' };
   }
   if (name === 'craft') {
     // Day 4: the camp stands, the pack is stocked, the catalog opens.
@@ -478,69 +478,78 @@ export function makeShot(name) {
     return { state, cam: { eye: [9, 7, 41], target: [-1, 2, 26] }, overlay: 'craft' };
   }
   if (name === 'chase') {
-    // Night 7: the castaway runs the rim ahead of the front with a stalker
-    // on their heels — speed against speed, printed on the frame.
-    const r = driveUntil(state, (s) => s.phase === 'night' && s.day === 7 && s.phaseT >= 12);
+    // Night 7, rain: the castaway baits the west boar out of the front.
+    // He sprints west along the south shore ahead of the dark, waits in
+    // lantern light while the front walks up behind him, then closes on
+    // the grazing boar until it commits (bold in the deep dark, inside
+    // 8 m) — and veers east along the rim. The freeze is the first
+    // strides of the run: the boar hard behind his left shoulder, still
+    // charging, the front's edge at its back, camp 18 m behind them.
+    const r = driveUntil(state, (s) => s.phase === 'night' && s.day === 7 && s.phaseT >= 2);
     if (!r.done) throw new Error(`chase drive failed (dead=${state.dead} day=${state.day} phase=${state.phase})`);
     const dt = 1 / 30;
-    const run = (tx, tz, sprint) => ({
+    const run = (sprint) => ({
       forward: false, back: false, left: false, right: false, sprint,
       turn: 0, gather: false, eat: false, thrust: false, feed: false,
       feedBeacon: false, flare: false, bandage: false, waterskin: false,
       use: null, craft: null, boon: null,
       moveX: 0, moveZ: 0,
     });
-    // Run east and inland, out along the rim, until the front is at our
-    // back — and freeze mid-run if a hunter closes on the way out: the
-    // chase caught in open ground, front behind, teeth behind too.
+    const toward = (tx, tz, sprint) => {
+      const input = run(sprint);
+      const p = state.player;
+      const dx = tx - p.x, dz = tz - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 1) { input.moveX = dx / d; input.moveZ = dz / d; }
+      stepGame(state, input, dt);
+      return d;
+    };
+    // West along the south shore, out ahead of the front.
     let steps = 0;
-    while (steps < 900 && !state.dead) {
-      const input = run(24, 2, true);
-      const p = state.player;
-      const dx = 24 - p.x, dz = 2 - p.z;
-      const d = Math.hypot(dx, dz);
-      if (d > 1) { input.moveX = dx / d; input.moveZ = dz / d; }
-      stepGame(state, input, dt);
-      steps++;
-      if (d <= 1.5) break;
+    while (steps++ < 900 && !state.dead &&
+           Math.hypot(-16 - state.player.x, 24 - state.player.z) > 1.5) {
+      toward(-16, 24, true);
     }
-    // ...wait in the open while the front walks up the island and overruns
-    // the camp behind us (measured: it crosses the fire's meridian around
-    // phaseT 23 on night 7 and closes to a few metres of the waiting runner
-    // by phaseT 28–30, with the front-rider stalker at its heels)...
+    // Wait while the front walks up behind the lantern light.
     steps = 0;
-    while (steps < 700 && !state.dead && state.phaseT < 28) {
-      stepGame(state, run(24, 2, false), dt);
-      steps++;
+    while (steps++ < 1500 && !state.dead && state.front.x < state.player.x - 4) {
+      stepGame(state, run(false), dt);
     }
-    // ...then run for camp through the dark it left behind, and freeze in
-    // the first strides: the front's wall a few metres behind, the stalker
-    // closing, camp still far. The window is checked every step because
-    // the deep dark beyond the front bites ~13 hp a second — freeze early
-    // or the runner arrives home half-eaten and the frame is a deathbed.
+    // The nearest boar is the west grazer: close until it commits.
+    const boar = state.creatures
+      .filter((c) => c.type === 'boar' && c.hp > 0)
+      .sort((a, b) => Math.hypot(a.x - state.player.x, a.z - state.player.z) -
+                      Math.hypot(b.x - state.player.x, b.z - state.player.z))[0];
+    const dTo = (c) => Math.hypot(c.x - state.player.x, c.z - state.player.z);
     steps = 0;
-    while (steps < 1600 && !state.dead) {
-      const input = run(state.fire.x, state.fire.z, true);
+    while (steps++ < 600 && !state.dead && boar && boar.state !== 'charge') {
+      toward(boar.x, boar.z, true);
+    }
+    // Close the last metres while it charges in...
+    steps = 0;
+    while (steps++ < 90 && !state.dead && boar && boar.state === 'charge' && dTo(boar) > 4.4) {
+      toward(boar.x, boar.z, true);
+    }
+    // ...then veer east along the rim and freeze in the first strides:
+    // boar tangentially behind, still charging, runner at full sprint.
+    steps = 0;
+    let froze = false;
+    while (steps++ < 40 && !state.dead && boar) {
+      toward(34, 20, true);
       const p = state.player;
-      const dx = state.fire.x - p.x, dz = state.fire.z - p.z;
-      const d = Math.hypot(dx, dz);
-      if (d > 1) { input.moveX = dx / d; input.moveZ = dz / d; }
-      stepGame(state, input, dt);
-      steps++;
-      let hunterD = Infinity;
-      for (const c of state.creatures) {
-        if (c.fleeing || c.attached) continue;
-        hunterD = Math.min(hunterD, Math.hypot(c.x - p.x, c.z - p.z));
-      }
-      const frontGap = p.x - state.front.x;
-      if (frontGap <= 8 && frontGap > 1 && hunterD < 9 && p.sprinting) break;
-      if (frontGap <= 1 || state.phaseT > 40 || d <= 2) break;
+      const th = Math.atan2(p.x, p.z);
+      const tang = (boar.x - p.x) * Math.cos(th) - (boar.z - p.z) * Math.sin(th);
+      if (boar.state === 'charge' && dTo(boar) <= 5.2 && tang < -1.9) { froze = true; break; }
+      if (boar.state !== 'charge') break;
+    }
+    if (!froze || !boar || boar.state !== 'charge') {
+      throw new Error(`chase drive failed: no committed boar (dead=${state.dead} day=${state.day} phaseT=${Math.round(state.phaseT)})`);
     }
     state.toast = '';
     const p = state.player;
     return {
       state,
-      cam: { eye: [p.x + 3, 5, p.z + 8], target: [p.x - 1.5, 1.2, p.z - 1.5] },
+      cam: { eye: [p.x + 4, 5.5, p.z + 9], target: [p.x, 1.2, p.z], zoom: 1.7, rim: 0.66 },
       overlay: 'chase',
     };
   }

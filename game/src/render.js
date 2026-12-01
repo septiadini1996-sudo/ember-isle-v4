@@ -29,6 +29,9 @@ const ZONE_TINTS = {
   shoreline: [0.85, 0.76, 0.54],
 };
 const INK = 'rgba(6,9,18,0.88)'; // the dark outline every figure wears
+// Camp works stand larger than the world props: in the close-up framing
+// the fire, the beacon and the ring must hold their own beside the hero.
+const STRUCT_SCALE = 1.3;
 
 // [r,g,b] floats (the config palette's shape) to a CSS colour.
 function rgb(c, a = 1) {
@@ -50,12 +53,13 @@ function lerpC(a, b, k) {
 // How far a HUD label floats above its figure, by the caller's height
 // argument (ui.js passes ground height + a lift in metres: 1.7 for a
 // creature, the lord's LORD_HEIGHT for a lord, altitude + 1 for a flyer).
-// Ground figures get a close label; lords a label clear of the head;
+// Ground figures get a close label; lords a label clear of the head
+// (their glyphs stand ×1.42, so the lord branch carries that scale);
 // flyers (lift beyond any lord's) a label just over the wings.
 function liftPx(lift) {
   if (lift <= 0) return 0;
   if (lift <= 2) return lift * 40;
-  if (lift < 7) return 96 + (lift - 2) * 32;
+  if (lift < 7) return 120 + (lift - 2) * 48;
   return 108 + (lift - 7) * 10;
 }
 
@@ -147,8 +151,8 @@ export class Renderer {
       fz = p.z + (cam.panZ ?? 0);
       dist = Math.hypot((cam.height ?? 11) - 0.8, (cam.dist ?? 13.5) + 2.5);
     }
-    const R = Math.max(640, Math.min(900, 560 + dist * 22));
-    const rimY = H * 0.72;
+    const R = Math.max(640, Math.min(900, 560 + dist * 22)) * (cam.zoom ?? 1);
+    const rimY = H * (cam.rim ?? 0.72);
     return {
       W, H, focus: Math.atan2(fx, fz), focusDist: Math.hypot(fx, fz), R,
       cx: W / 2, cy: rimY + R, pxpm: R / WORLD.shore,
@@ -252,8 +256,8 @@ export class Renderer {
 
     // Night: a sheet of dark over the world, deeper inside the front's
     // sector, with a hole of light punched around every light the sim
-    // counts; then the warm glow that lives inside the holes, and the
-    // front's towering wall at the sector's edge.
+    // counts; then the warm glow that lives inside the holes. The
+    // front's wall face is part of the sheet (see nightSheet).
     if (dark > 0 || state.phase === 'night') this.nightSheet(state, v, dark);
 
     // Rain, when the night's weather brings it: short flat streaks, seeded
@@ -364,6 +368,8 @@ export class Renderer {
     fn(ctx);
     ctx.restore();
   }
+  // A camp work, placed at STRUCT_SCALE (see the constant).
+  placeStruct(x, z, fn) { this.place(x, z, fn, { scale: STRUCT_SCALE }); }
   out(ctx) { ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke(); }
   // A flat flame in local pixels: three nested teardrops, outer ember,
   // mid orange, heart gold. `flick` breathes it, from state.time alone.
@@ -391,8 +397,9 @@ export class Renderer {
   // The darkness sheet, painted offscreen so the light holes can be cut
   // with destination-out without touching the world beneath. The front's
   // sector — every bearing whose shore point stands west of the front's
-  // line — takes an extra depth of dark; the towering wall stands at the
-  // sector boundary nearest the frame's focus.
+  // line — takes an extra depth of dark, feathered at its edges; the
+  // front's wall face is painted into the same sheet at the edge beside
+  // the action, so the light pools cut through sector and wall alike.
   nightSheet(state, v, dark) {
     const W = v.W, H = v.H;
     if (!this.darkCanvas) this.darkCanvas = document.createElement('canvas');
@@ -406,7 +413,8 @@ export class Renderer {
     const tonight = NIGHTS[Math.min(state.day, 12) - 1];
     const eclipse = state.phase === 'night' && tonight && tonight.eclipse;
     const lm = eclipse ? ECLIPSE.lightMult : 1;
-    let wall = null; // {x, y, darkSign} for the front's edge, if it shows
+    let wall = null; // {x, y, ux, uy}: the front's edge on screen, and
+    // the unit vector pointing from it into the dark.
     if (state.phase === 'night' && state.front) {
       const fx = state.front.x;
       if (fx >= WORLD.shore) {
@@ -419,29 +427,72 @@ export class Renderer {
         // to 2π + tb. In screen angles (bearing − focus) the wedge is:
         const a1 = Math.PI - tb - v.focus;
         const a2 = Math.PI * 2 + tb - v.focus;
-        d.fillStyle = `rgba(3,4,12,${eclipse ? 0.55 : 0.44})`;
-        d.beginPath();
-        d.moveTo(v.cx, v.cy);
-        d.arc(v.cx, v.cy, v.R * 1.75, a1 - Math.PI / 2, a2 - Math.PI / 2);
-        d.closePath();
-        d.fill();
-        // The wall stands at whichever boundary bearing is nearer the
-        // focus: the camp-side boundary (tb, dark toward lower bearings)
-        // or the north-side one (π − tb, dark toward higher bearings).
+        const baseA = eclipse ? 0.55 : 0.44;
+        // The sector, with FEATHERED edges: full depth between the
+        // boundaries, and each edge ramped across ±FE radians in thin
+        // slices, so the dark arrives as a gradient, never as a seam.
+        const FE = 0.085;
+        const wedge = (from, to, alpha) => {
+          d.fillStyle = `rgba(3,4,12,${alpha})`;
+          d.beginPath();
+          d.moveTo(v.cx, v.cy);
+          d.arc(v.cx, v.cy, v.R * 1.75, from - Math.PI / 2, to - Math.PI / 2);
+          d.closePath();
+          d.fill();
+        };
+        if (a2 - a1 > 2 * FE) wedge(a1 + FE, a2 - FE, baseA);
+        const SL = 14;
+        for (let i = 0; i < SL; i++) {
+          const f = (i + 0.5) / SL;
+          wedge(a1 - FE + (2 * FE * i) / SL, a1 - FE + (2 * FE * (i + 1)) / SL, baseA * f);
+          wedge(a2 + FE - (2 * FE * (i + 1)) / SL, a2 + FE - (2 * FE * i) / SL, baseA * f);
+        }
+        // The wall stands at whichever edge of the front lies beside
+        // the action: the front line's two shore crossings, or its
+        // closest approach to the focus point. Which way is dark is
+        // measured, not assumed: step 3 m deeper (world −x) and see
+        // where that point lands on screen.
         const cand = [
-          { th: tb, sign: -1 },
-          { th: Math.PI - tb, sign: 1 },
+          { x: Math.sin(tb) * (WORLD.shore - 2), z: Math.cos(tb) * (WORLD.shore - 2) },
+          { x: Math.sin(tb) * (WORLD.shore - 2), z: -Math.cos(tb) * (WORLD.shore - 2) },
         ];
+        const fzw = Math.cos(v.focus) * v.focusDist;
+        if (Math.abs(fzw) > 4) cand.push({ x: fx, z: fzw });
         let best = null;
         for (const c of cand) {
-          const dd = Math.abs(wrapAngle(c.th - v.focus));
+          const th = Math.atan2(c.x, c.z);
+          const dd = Math.abs(wrapAngle(th - v.focus));
           if (dd < 1.45 && (!best || dd < best.dd)) best = { ...c, dd };
         }
         if (best) {
-          const wz = Math.cos(best.th) * (WORLD.shore - 2);
-          const wx = Math.sin(best.th) * (WORLD.shore - 2);
-          const p = this.posFor(wx, wz);
-          if (p) wall = { x: p.x, y: p.y, sign: best.sign };
+          const p = this.posFor(best.x, best.z);
+          const q = this.posFor(best.x - 3, best.z);
+          if (p && q) {
+            const ux = q.x - p.x, uy = q.y - p.y;
+            const len = Math.hypot(ux, uy);
+            if (len > 0.5) wall = { x: p.x, y: p.y, ux: ux / len, uy: uy / len };
+          }
+        }
+        // The wall's face, painted INTO the sheet — so the light holes
+        // punched below cut through it too, and the camp's radial pool
+        // is what interrupts it. A soft diagonal gradient band leaning
+        // into the dark: deepest at the edge, melting back over ~330 px.
+        // No highlight line on the sheet: a light colour laid on a
+        // translucent dark sheet composites as a bright shaft in the
+        // sky, not as a rim — the edge stays a gradient, nothing more.
+        if (wall) {
+          const ang = Math.atan2(wall.uy, wall.ux);
+          d.save();
+          d.translate(wall.x, wall.y);
+          d.rotate(ang);
+          const wg = d.createLinearGradient(-56, 0, 330, 0);
+          wg.addColorStop(0, 'rgba(3,5,14,0)');
+          wg.addColorStop(0.145, 'rgba(3,5,14,0.38)');
+          wg.addColorStop(0.5, 'rgba(3,5,14,0.18)');
+          wg.addColorStop(1, 'rgba(3,5,14,0)');
+          d.fillStyle = wg;
+          d.fillRect(-56, -H, 386, 2 * H);
+          d.restore();
         }
       }
     }
@@ -455,7 +506,8 @@ export class Renderer {
       const sr = Math.max(6, r * v.pxpm * 0.92);
       const gr = d.createRadialGradient(p.x, p.y - sr * 0.12, sr * 0.12, p.x, p.y - sr * 0.12, sr);
       gr.addColorStop(0, `rgba(0,0,0,${strength})`);
-      gr.addColorStop(0.7, `rgba(0,0,0,${strength * 0.55})`);
+      gr.addColorStop(0.5, `rgba(0,0,0,${strength * 0.60})`);
+      gr.addColorStop(0.8, `rgba(0,0,0,${strength * 0.22})`);
       gr.addColorStop(1, 'rgba(0,0,0,0)');
       d.fillStyle = gr;
       d.beginPath();
@@ -492,23 +544,6 @@ export class Renderer {
     if (p.torch) glow(p.x, p.z, 44, '255,150,50', 0.30);
     if (p.lantern) glow(p.x, p.z, 58, '255,180,70', 0.28);
     ctx.restore();
-
-    // The front's wall: a towering gradient face at the sector's edge,
-    // deepest dark on the dark side, with a pale indigo rim down its lip
-    // and a fainter second wall behind it.
-    if (wall) {
-      const wg = ctx.createLinearGradient(wall.x, 0, wall.x + wall.sign * 230, 0);
-      wg.addColorStop(0, 'rgba(3,5,14,0.90)');
-      wg.addColorStop(0.55, 'rgba(3,5,14,0.58)');
-      wg.addColorStop(1, 'rgba(3,5,14,0)');
-      ctx.fillStyle = wg;
-      const x0 = wall.sign > 0 ? wall.x : wall.x - 230;
-      ctx.fillRect(x0, 0, 230, wall.y + 6);
-      ctx.fillStyle = 'rgba(120,140,220,0.6)';
-      ctx.fillRect(wall.x - 1.2, 26, 2.4, wall.y - 20);
-      ctx.fillStyle = 'rgba(120,140,220,0.16)';
-      ctx.fillRect(wall.x - wall.sign * 34 - 1, 60, 2, wall.y - 60);
-    }
   }
 
   rain(state) {
@@ -533,7 +568,7 @@ export class Renderer {
     const b = state.beacon;
     const p = this.posFor(b.x, b.z);
     if (!p) return;
-    const top = 26 + b.stage * 17 + 14;
+    const top = Math.round((28 + b.stage * 16.2) * STRUCT_SCALE);
     const wind = state.weather === 'storm' ? 1.6 : 0.7;
     for (let i = 0; i < 5; i++) {
       const ph = (state.time * 0.55 + i * 1.13) % 5;
@@ -698,7 +733,7 @@ export class Renderer {
     const flick = 1 + Math.sin(t * 7.3) * 0.12 + Math.sin(t * 13.1) * 0.07;
     if (state.fire.lit) {
       const f = state.fire;
-      add(f.x, f.z, () => this.place(f.x, f.z, (ctx) => {
+      add(f.x, f.z, () => this.placeStruct(f.x, f.z, (ctx) => {
         ctx.fillStyle = rgb([0.5, 0.48, 0.45]);
         for (const ox of [-13, -6.5, 0, 6.5, 13]) {
           ctx.beginPath(); ctx.arc(ox, -2, 3.6, 0, Math.PI * 2); ctx.fill();
@@ -709,7 +744,7 @@ export class Renderer {
     }
     if (state.beacon.stage >= 1) {
       const b = state.beacon;
-      add(b.x, b.z, () => this.place(b.x, b.z, (ctx) => {
+      add(b.x, b.z, () => this.placeStruct(b.x, b.z, (ctx) => {
         const st = b.stage;
         ctx.fillStyle = rgb([0.46, 0.44, 0.42]);
         ctx.beginPath();
@@ -740,7 +775,7 @@ export class Renderer {
         for (let k = 1; k <= 3; k++) {
           if (k / 3 > frac + 0.2) continue;
           const wx = f.x + tx * side * k * 2.6, wz = f.z + tz * side * k * 2.6;
-          add(wx, wz, () => this.place(wx, wz, (ctx) => {
+          add(wx, wz, () => this.placeStruct(wx, wz, (ctx) => {
             if (state.ring.type === 'stonewall') {
               ctx.fillStyle = rgb([0.52, 0.50, 0.47]);
               ctx.fillRect(-6.5, -17, 13, 17); this.out(ctx);
@@ -764,7 +799,7 @@ export class Renderer {
       for (const side of [-1, 1]) {
         for (const m of [1.9, 3.8]) {
           const wx = f.x + tx * side * m, wz = f.z + tz * side * m;
-          add(wx, wz, () => this.place(wx, wz, (ctx) => {
+          add(wx, wz, () => this.placeStruct(wx, wz, (ctx) => {
             ctx.fillStyle = rgb([0.66, 0.66, 0.70]);
             for (const ox of [-5, 0, 5]) {
               ctx.beginPath();
@@ -784,7 +819,7 @@ export class Renderer {
       for (const side of [-1, 1]) {
         for (const m of [2.4, 4.6, 6.8]) {
           const wx = f.x + tx * side * m, wz = f.z + tz * side * m;
-          add(wx, wz, () => this.place(wx, wz, (ctx) => {
+          add(wx, wz, () => this.placeStruct(wx, wz, (ctx) => {
             ctx.fillStyle = 'rgba(240,235,217,0.9)';
             ctx.fillRect(-5.5, -2.6, 11, 2.6);
           }));
@@ -793,7 +828,7 @@ export class Renderer {
     }
     // Lantern posts: little held-back pools of light on poles.
     for (const post of state.posts || []) {
-      add(post.x, post.z, () => this.place(post.x, post.z, (ctx) => {
+      add(post.x, post.z, () => this.placeStruct(post.x, post.z, (ctx) => {
         ctx.fillStyle = rgb([0.36, 0.25, 0.14]);
         ctx.fillRect(-1.8, -33, 3.6, 33);
         ctx.fillStyle = rgb([0.25, 0.22, 0.18]);
@@ -805,7 +840,7 @@ export class Renderer {
     // The decoy pyre: a false campfire with a sign over it.
     if (state.decoy) {
       const d = state.decoy;
-      add(d.x, d.z, () => this.place(d.x, d.z, (ctx) => {
+      add(d.x, d.z, () => this.placeStruct(d.x, d.z, (ctx) => {
         ctx.fillStyle = rgb([0.36, 0.25, 0.14]);
         ctx.fillRect(-1.6, -20, 3.2, 20);
         ctx.fillStyle = rgb([0.85, 0.76, 0.54]);
@@ -817,14 +852,14 @@ export class Renderer {
     // The way cache's little fire.
     if (state.cacheFire && state.cacheFire.lit) {
       const cf = state.cacheFire;
-      add(cf.x, cf.z, () => this.place(cf.x, cf.z, (ctx) => {
+      add(cf.x, cf.z, () => this.placeStruct(cf.x, cf.z, (ctx) => {
         this.logs(ctx, 12);
         this.flamePx(ctx, 0, -2, 17, flick);
       }));
     }
     for (const s of state.snares) {
       if (!s.armed) continue;
-      add(s.x, s.z, () => this.place(s.x, s.z, (ctx) => {
+      add(s.x, s.z, () => this.placeStruct(s.x, s.z, (ctx) => {
         ctx.strokeStyle = rgb([0.6, 0.5, 0.3]);
         ctx.lineWidth = 2;
         ctx.beginPath(); ctx.ellipse(0, -3, 9, 4.6, 0, 0, Math.PI * 2); ctx.stroke();
@@ -837,7 +872,7 @@ export class Renderer {
   structureFigure(s) {
     const wood = [0.45, 0.32, 0.18], woodDark = [0.38, 0.26, 0.14], stone = [0.50, 0.48, 0.45];
     if (s.id === 'shelter') {
-      this.place(s.x, s.z, (ctx) => {
+      this.placeStruct(s.x, s.z, (ctx) => {
         ctx.fillStyle = rgb([0.55, 0.42, 0.24]);
         ctx.beginPath();
         ctx.moveTo(-31, 0); ctx.lineTo(31, 0); ctx.lineTo(0, -35);
@@ -852,7 +887,7 @@ export class Renderer {
         ctx.closePath(); ctx.fill();
       });
     } else if (s.id === 'leanto') {
-      this.place(s.x, s.z, (ctx) => {
+      this.placeStruct(s.x, s.z, (ctx) => {
         ctx.fillStyle = rgb(woodDark);
         ctx.fillRect(-20, -24, 3.6, 24);
         ctx.fillRect(17, -19, 3.6, 19);
@@ -862,7 +897,7 @@ export class Renderer {
         ctx.closePath(); ctx.fill(); this.out(ctx);
       });
     } else if (s.id === 'workbench') {
-      this.place(s.x, s.z, (ctx) => {
+      this.placeStruct(s.x, s.z, (ctx) => {
         ctx.fillStyle = rgb(wood);
         ctx.fillRect(-21, -17, 42, 5.5); this.out(ctx);
         ctx.fillRect(-18, -11.5, 4.5, 11.5);
@@ -873,7 +908,7 @@ export class Renderer {
         ctx.fillRect(-16, -21, 9, 4);
       });
     } else if (s.id === 'kiln') {
-      this.place(s.x, s.z, (ctx) => {
+      this.placeStruct(s.x, s.z, (ctx) => {
         ctx.fillStyle = rgb(stone);
         ctx.beginPath(); ctx.arc(0, 0, 16.5, Math.PI, Math.PI * 2); ctx.fill();
         ctx.lineTo(16.5, 0); ctx.closePath(); this.out(ctx);
@@ -885,7 +920,7 @@ export class Renderer {
         ctx.beginPath(); ctx.arc(0, -1, 2.4, 0, Math.PI * 2); ctx.fill();
       });
     } else if (s.id === 'forge') {
-      this.place(s.x, s.z, (ctx) => {
+      this.placeStruct(s.x, s.z, (ctx) => {
         ctx.fillStyle = rgb(stone);
         ctx.fillRect(-17, -20, 34, 20); this.out(ctx);
         ctx.fillStyle = rgb([0.35, 0.35, 0.38]);
@@ -896,7 +931,7 @@ export class Renderer {
         ctx.beginPath(); ctx.arc(-4, -6, 3, 0, Math.PI * 2); ctx.fill();
       });
     } else if (s.id === 'dryingrack') {
-      this.place(s.x, s.z, (ctx) => {
+      this.placeStruct(s.x, s.z, (ctx) => {
         ctx.fillStyle = rgb(woodDark);
         ctx.fillRect(-17, -27, 3.4, 27);
         ctx.fillRect(13.6, -27, 3.4, 27);
@@ -906,7 +941,7 @@ export class Renderer {
         for (const ox of [-11, -2, 7]) ctx.fillRect(ox, -24, 6, 13);
       });
     } else if (s.id === 'smokehouse') {
-      this.place(s.x, s.z, (ctx) => {
+      this.placeStruct(s.x, s.z, (ctx) => {
         ctx.fillStyle = rgb(woodDark);
         ctx.fillRect(-13, -29, 26, 29); this.out(ctx);
         ctx.fillStyle = rgb(wood);
@@ -917,7 +952,7 @@ export class Renderer {
         ctx.fillRect(5, -47, 5, 8);
       });
     } else if (s.id === 'watchperch') {
-      this.place(s.x, s.z, (ctx) => {
+      this.placeStruct(s.x, s.z, (ctx) => {
         ctx.strokeStyle = rgb(woodDark);
         ctx.lineWidth = 3.4;
         ctx.beginPath(); ctx.moveTo(-11, 0); ctx.lineTo(-6, -42); ctx.stroke();
@@ -930,7 +965,7 @@ export class Renderer {
         ctx.closePath(); ctx.fill(); this.out(ctx);
       });
     } else if (s.id === 'bellpost') {
-      this.place(s.x, s.z, (ctx) => {
+      this.placeStruct(s.x, s.z, (ctx) => {
         ctx.fillStyle = rgb(woodDark);
         ctx.fillRect(-1.8, -31, 3.6, 31);
         ctx.fillRect(-8, -31, 16, 3.2);
@@ -941,7 +976,7 @@ export class Renderer {
         ctx.beginPath(); ctx.arc(0, -16.4, 1.8, 0, Math.PI * 2); ctx.fill();
       });
     } else if (s.id === 'raincatcher') {
-      this.place(s.x, s.z, (ctx) => {
+      this.placeStruct(s.x, s.z, (ctx) => {
         ctx.fillStyle = rgb(woodDark);
         ctx.fillRect(-1.8, -24, 3.6, 24);
         ctx.fillStyle = rgb([0.55, 0.55, 0.58]);
@@ -954,7 +989,7 @@ export class Renderer {
         ctx.fillRect(-8, -11, 16, 11); this.out(ctx);
       });
     } else if (s.id === 'waycache') {
-      this.place(s.x, s.z, (ctx) => {
+      this.placeStruct(s.x, s.z, (ctx) => {
         ctx.fillStyle = rgb(wood);
         ctx.fillRect(-11, -11, 22, 11); this.out(ctx);
         ctx.fillRect(-8.5, -20.5, 17, 9.5); this.out(ctx);
@@ -963,7 +998,7 @@ export class Renderer {
         ctx.beginPath(); ctx.moveTo(-11, -5.5); ctx.lineTo(11, -5.5); ctx.stroke();
       });
     } else {
-      this.place(s.x, s.z, (ctx) => {
+      this.placeStruct(s.x, s.z, (ctx) => {
         ctx.fillStyle = rgb(wood);
         ctx.fillRect(-9, -12, 18, 12); this.out(ctx);
       });
@@ -1008,7 +1043,7 @@ export class Renderer {
         }
       }
       this.creatureBody(ctx, state, c);
-    }, { flip, scale: c.type === 'boar' ? 1.42 : 1.18 });
+    }, { flip, scale: c.type === 'boar' ? 1.85 : 1.4 });
   }
 
   // One creature in profile, facing +x, ground at y = 0, units in pixels:
@@ -1301,7 +1336,7 @@ export class Renderer {
       ctx.fillStyle = 'rgb(178,44,28)';
       ctx.beginPath(); ctx.moveTo(-8, -78); ctx.lineTo(-15.5, -70); ctx.lineTo(-7.5, -68.5); ctx.closePath(); ctx.fill();
       ctx.restore();
-    }, { flip, scale: 1.35 });
+    }, { flip, scale: 1.8 });
   }
 
   // A pace sign: a stake, a navy board with a gold edge, and the number
@@ -1320,7 +1355,7 @@ export class Renderer {
       ctx.font = '900 9.5px system-ui, sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(String(paces), 0, -22.8);
-    }, { tilt: false });
+    }, { tilt: false, scale: 1.2 });
   }
 
   // ---- the night lords: giant silhouettes over the camp --------------------
@@ -1341,7 +1376,7 @@ export class Renderer {
       else if (L.type === 'shepherd') this.shepherd(ctx, state);
       else if (L.type === 'mother') this.mother(ctx, state);
       else this.king(ctx, state);
-    }, { flip });
+    }, { flip, scale: 1.42 });
   }
 
   // The lord glyph redrawn on a scratch canvas and flooded gold: the
@@ -1373,12 +1408,20 @@ export class Renderer {
   // The Long Pilgrim: stilts to the sky, a bone cloak, a mask with a long
   // beak, and the lantern it carries into the dark. ~240 px tall.
   pilgrim(ctx, state) {
-    ctx.strokeStyle = 'rgb(38,38,50)'; ctx.lineWidth = 5.4; // stilt legs
-    ctx.beginPath(); ctx.moveTo(-13, 0); ctx.lineTo(-7, -148); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(13, 0); ctx.lineTo(7, -148); ctx.stroke();
-    ctx.lineWidth = 3.4;
-    ctx.beginPath(); ctx.moveTo(-10.4, -72); ctx.lineTo(10.4, -72); ctx.stroke(); // crossbar
-    ctx.beginPath(); ctx.moveTo(-8.6, -110); ctx.lineTo(8.6, -110); ctx.stroke();
+    // Stilt legs in a walking stride: one foot reaches ahead toward
+    // the camp, one trails behind — the stride that carries the
+    // Pilgrim over the fire ring. The hips meet under the cloak.
+    ctx.strokeStyle = 'rgb(38,38,50)'; ctx.lineWidth = 5.4;
+    ctx.beginPath(); ctx.moveTo(46, 0); ctx.lineTo(2, -138); ctx.stroke(); // front leg
+    ctx.beginPath(); ctx.moveTo(-40, 0); ctx.lineTo(-2, -138); ctx.stroke(); // back leg
+    ctx.lineWidth = 3.4; // crossbars strung between the stilts
+    for (const y of [-72, -110]) {
+      const t = -y / 138;
+      ctx.beginPath();
+      ctx.moveTo(-40 + 38 * t, y);
+      ctx.lineTo(46 - 44 * t, y);
+      ctx.stroke();
+    }
     // The bone-white cloak: an elongated teardrop, shaded on one side.
     ctx.fillStyle = 'rgb(221,214,196)';
     ctx.beginPath();
