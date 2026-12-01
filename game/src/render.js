@@ -1214,8 +1214,9 @@ export class Renderer {
         scorpion: '255,176,58', viper: '255,64,64', toad: '255,202,90',
         leech: '255,90,122',
       }[c.type] || '255,176,58';
-      ctx.fillStyle = `rgba(${eyeCol},0.24)`;
-      ctx.beginPath(); ctx.ellipse(0, -1.5, 25, 5.6, 0, 0, Math.PI * 2); ctx.fill();
+      const charging = c.state === 'charge';
+      ctx.fillStyle = `rgba(${eyeCol},${charging ? 0.36 : 0.24})`;
+      ctx.beginPath(); ctx.ellipse(0, -1.5, charging ? 29 : 25, charging ? 6.4 : 5.6, 0, 0, Math.PI * 2); ctx.fill();
       // A charging creature kicks up dust behind it: flat puffs that
       // shrink and fade along its run line.
       if (c.state === 'charge') {
@@ -1226,6 +1227,15 @@ export class Renderer {
           ctx.fill();
         }
       }
+      // A charging creature catches the castaway's light on the side
+      // it charges from: its own silhouette, flooded warm and slipped
+      // toward him and up a touch, laid under the body — the lords'
+      // rim-light treatment, thinner, so the figure reads against
+      // the dark sector it runs out of.
+      if (charging) {
+        const sil = this.creatureSilhouette(state, c);
+        if (sil) ctx.drawImage(sil, -70 + 1.3, -100 - 0.8);
+      }
       this.creatureBody(ctx, state, c);
       // A charging boar stands ×2.95, not ×1.85: in the chase frame it
       // is the second subject, at the castaway's heels inside his
@@ -1233,6 +1243,33 @@ export class Renderer {
       // the frame's edge. Grazing and fleeing boars keep ×1.85, so no
       // other frame's composition moves.
     }, { flip, scale: c.type === 'boar' ? (c.state === 'charge' ? 2.95 : 1.85) : 1.4 });
+  }
+
+  // A charging creature redrawn on a scratch canvas and flooded
+  // warm: the underlay that becomes its rim-light. The glyph's local
+  // frame (ground at y = 0, facing +x) sits at (70, 100) on the
+  // canvas; callers draw the canvas slipped a little toward the
+  // facing side, so a thin warm edge survives around the body drawn
+  // over it. Same state in, same pose out, like the lords'.
+  creatureSilhouette(state, c) {
+    if (!this.creatureCv) {
+      this.creatureCv = document.createElement('canvas');
+      this.creatureCv.width = 160; this.creatureCv.height = 110;
+    }
+    const cv = this.creatureCv, g = cv.getContext('2d');
+    g.clearRect(0, 0, 160, 110);
+    g.save();
+    g.translate(70, 100);
+    this.creatureBody(g, state, c);
+    g.restore();
+    g.globalCompositeOperation = 'source-in';
+    const grad = g.createLinearGradient(0, 55, 0, 110);
+    grad.addColorStop(0, 'rgba(255,196,110,0.88)');
+    grad.addColorStop(1, 'rgba(216,138,54,0.82)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 160, 110);
+    g.globalCompositeOperation = 'source-over';
+    return cv;
   }
 
   // One creature in profile, facing +x, ground at y = 0, units in pixels:
@@ -1243,8 +1280,12 @@ export class Renderer {
       ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); this.out(ctx);
     };
     const eye = (x, y, col, r = 1.8) => {
+      // A charging creature's eyes burn wider: it comes out of the
+      // dark sector at the castaway, and its halo is what reaches
+      // him first — wider and stronger than a prowling creature's.
+      const hot = c.state === 'charge';
       ctx.fillStyle = col;
-      ctx.beginPath(); ctx.arc(x, y, r + 2.8, 0, Math.PI * 2); ctx.globalAlpha = 0.50; ctx.fill(); ctx.globalAlpha = 1;
+      ctx.beginPath(); ctx.arc(x, y, r + (hot ? 4.6 : 2.8), 0, Math.PI * 2); ctx.globalAlpha = hot ? 0.72 : 0.50; ctx.fill(); ctx.globalAlpha = 1;
       ctx.beginPath(); ctx.arc(x, y, r + 0.35, 0, Math.PI * 2); ctx.fill();
     };
     const legs = (col, xs, top, w = 3.4) => {

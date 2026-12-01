@@ -536,7 +536,12 @@ function updateLabels(state, renderer) {
     placed.push([s.x, s.y]);
     el.style.display = 'block';
     el.style.left = `${s.x}px`;
-    el.style.top = `${s.y}px`;
+    // A charging boar stands ×2.95 in the renderer, and the standard
+    // lift leaves its pill across its own back: the pill is nudged
+    // up in plain pixels until it clears the body it names. (The
+    // projected anchor above stays untouched, so which labels
+    // suppress each other never changes.)
+    el.style.top = `${s.y - (c.type === 'boar' && c.state === 'charge' ? 30 : 0)}px`;
     const cfg = CREATURES[c.type];
     const hot = ['charge', 'dive', 'steal', 'slam'].includes(c.state);
     el.textContent = `${cfg.name} · ${(cfg.speed * packSpeedMult(state)).toFixed(1)} M/S${hot ? ` · ${c.state.toUpperCase()}!` : ''}`;
